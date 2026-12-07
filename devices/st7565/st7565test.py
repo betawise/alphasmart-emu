@@ -14,6 +14,8 @@ def main():
     parser.add_argument("--mame", default="./neodiag")
     parser.add_argument("--rompath", default="roms")
     parser.add_argument("--output", type=Path, help="new directory for logs and disposable state")
+    parser.add_argument("--control-panel", type=Path,
+                        help="also execute the original Control Panel 1.7 LCD RAM diagnostic")
     args = parser.parse_args()
     output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix="st7565-results-"))
     if args.output:
@@ -53,6 +55,13 @@ def main():
         if result.returncode or marker not in result.stdout or "FAIL" in result.stdout:
             print(result.stderr)
             return 1
+    if args.control_panel:
+        return subprocess.run([
+            "python3", str(Path(__file__).with_name("control-panel.py")),
+            "--mame", str(executable), "--rompath", rompath,
+            "--control-panel", str(args.control_panel.resolve()),
+            "--output", str(output / "control-panel"),
+        ], check=False).returncode
     return 0
 
 

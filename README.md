@@ -70,6 +70,11 @@ save/restore. Both run with disposable configuration/NVRAM. Commands and logs ar
 the printed output directory (a new temporary directory unless `--output` is set). See
 [the LCD notes](devices/st7565/README.md).
 
+Supply `--control-panel /path/to/ControlPanel.OS3KApp` to also run the original
+vendor LCD RAM diagnostic with independent RAM assertions and two fault-injection
+controls. See [Control Panel diagnostics](devices/st7565/control-panel.md) for
+the required image hash, standalone command, and hardware coverage limits.
+
 ## Palm interrupt compatibility comparison
 
 The optional before/after regression exercises other DragonBall machines to
