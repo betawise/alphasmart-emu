@@ -38,7 +38,7 @@ def main():
                "-inipath", str(output), "-cfg_directory", str(output / "cfg"),
                "-nvram_directory", str(output / "nvram"), "-state_directory", str(output / "state"),
                "-snapshot_directory", str(output / "snap"),
-               "-autoboot_script", str(Path(__file__).with_suffix(".lua").resolve())]
+               "-autoboot_script", str(Path(__file__).with_suffix(".lua").resolve()), '-noreadconfig']
     manifest = {"command": command, "control_panel": {"path": str(applet), "sha256": digest(applet)},
                 "mame": {"path": str(executable), "sha256": digest(executable)}}
     # Record candidate ROM containers as well as the emulator's own audit output.
@@ -55,7 +55,7 @@ def main():
     try:
         result = subprocess.run(command, capture_output=True, timeout=60,
                                 env={**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy",
-                                     "CP_DIAG_IMAGE": str(applet), "CP_DIAG_OUTPUT": str(output)})
+                                     "CP_DIAG_IMAGE": str(applet), "CP_DIAG_OUTPUT": str(output)}, cwd=output.resolve())
         stdout, stderr, status = result.stdout, result.stderr, result.returncode
     except subprocess.TimeoutExpired as exc:
         stdout, stderr, status = exc.stdout or b"", exc.stderr or b"", None
