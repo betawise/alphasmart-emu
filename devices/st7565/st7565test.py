@@ -33,14 +33,14 @@ def main():
                    "-cfg_directory", str(temporary), "-nvram_directory", str(temporary),
                    "-snapshot_directory", str(temporary / "snap"),
                    "-state_directory", str(temporary / "state"),
-                   "-autoboot_script", str((Path(__file__).parent / script).resolve())]
+                   "-autoboot_script", str((Path(__file__).parent / script).resolve()), '-noreadconfig']
         if script == "parallel.lua":
             command += ["-debug", "-debugger", "none"]
         (temporary / "command.json").write_text(json.dumps(command, indent=2) + "\n")
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=120,
                                     env={**os.environ, "SDL_VIDEODRIVER": "dummy",
-                                         "SDL_AUDIODRIVER": "dummy"})
+                                         "SDL_AUDIODRIVER": "dummy"}, cwd=Path(str(temporary)).resolve().parent)
         except subprocess.TimeoutExpired as exc:
             for name, data in [("stdout", exc.stdout), ("stderr", exc.stderr)]:
                 (temporary / f"{name}.log").write_bytes(
