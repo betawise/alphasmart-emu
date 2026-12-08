@@ -1,6 +1,6 @@
 -- license:BSD-3-Clause
 -- Neo LCD firmware regression (tested with the July 2013 system ROM).
--- Supply the asneo ROMs, then run neodiag asneo -video none -sound none
+-- Supply the asneo ROMs, then run mame asneo -video none -sound none
 -- -nothrottle -seconds_to_run 30 -autoboot_script /path/to/mame-alphasmart-tests/devices/st7565/neo.lua
 -- Use fresh -cfg_directory/-nvram_directory paths. Success prints PASS and
 -- exits; an assertion failure prints FAIL and exits without running later steps.

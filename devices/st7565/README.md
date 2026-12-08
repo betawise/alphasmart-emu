@@ -4,10 +4,10 @@ These scripts are validation artifacts for the Neo LCD device PR. They are
 outside the MAME repository. They test MAME hardware behavior, not Betawise features.
 No ROM images are included.
 
-From the MAME repository directory, after building `neodiag`, run:
+From the MAME repository directory, after building `mame`, run:
 
 ```sh
-python3 /path/to/mame-alphasmart-tests/devices/st7565/st7565test.py --mame ./neodiag --rompath /path/to/roms
+python3 /path/to/mame-alphasmart-tests/devices/st7565/st7565test.py --rompath /path/to/roms
 ```
 
 The ROM directory must contain user-supplied `asneo` ROMs. Validation used the

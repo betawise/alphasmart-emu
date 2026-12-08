@@ -27,6 +27,18 @@ and USB support; the initial USB baseline was `6a7b11dffbd` in
 [isotherm/mame](https://github.com/isotherm/mame/tree/alphasmart).
 The import validation section below records the component-test baseline.
 
+## Combined emulator build
+
+The workspace uses the `feature/usb` branch in `mame/` for both models:
+
+```sh
+make -C "$MAME_SOURCE_ROOT" -j2 SUBTARGET=mame \
+  SOURCES=src/mame/skeleton/alphasneo.cpp,src/mame/skeleton/alphasma3k.cpp
+```
+
+The emulator runners use the sibling `mame/mame` directly for both `asneo`
+and `asma3k`. No separate checkout, executable name or `PATH` search is needed.
+
 ## Firmware-free tests
 
 | Suite | What it exercises |
@@ -54,10 +66,10 @@ firmware enumeration, Linux VHCI attachment, or physical hardware behavior.
 Build a MAME checkout with the ST7565R device and `asneo` driver:
 
 ```bash
-make -C "$MAME_SOURCE_ROOT" -j2 SUBTARGET=neodiag \
-  SOURCES=src/mame/skeleton/alphasneo.cpp
+make -C "$MAME_SOURCE_ROOT" -j2 SUBTARGET=mame \
+  SOURCES=src/mame/skeleton/alphasneo.cpp,src/mame/skeleton/alphasma3k.cpp
 python3 devices/st7565/st7565test.py \
-  --mame "$MAME_SOURCE_ROOT/neodiag" --rompath /absolute/path/to/private/roms \
+  --rompath /absolute/path/to/private/roms \
   --output /tmp/st7565-run-001
 ```
 
@@ -74,6 +86,9 @@ Supply `--control-panel /path/to/ControlPanel.OS3KApp` to also run the original
 vendor LCD RAM diagnostic with independent RAM assertions and two fault-injection
 controls. See [Control Panel diagnostics](devices/st7565/control-panel.md) for
 the required image hash, standalone command, and hardware coverage limits.
+
+The LCD runner also executes the [Neo low SRAM regression](devices/neo-memory/README.md),
+covering independent low RAM/high GPIO and native CPU short/long addressing.
 
 ## Palm interrupt compatibility comparison
 

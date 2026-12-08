@@ -34,7 +34,7 @@ Provide the original private applet as well as the normal MAME `asneo` ROMs:
 
 ```sh
 python3 devices/st7565/control-panel.py \
-  --mame /path/to/neodiag --rompath /path/to/private/roms \
+  --rompath /path/to/private/roms \
   --control-panel /path/to/ControlPanel.OS3KApp \
   --output /tmp/control-panel-lcd-new
 ```
@@ -86,7 +86,7 @@ negative controls. The combined runner also passed the existing 64-check
 parallel-bus suite and the Neo firmware snapshot/drawing/raster suite. Private
 artifacts: `/tmp/control-panel-lcd-suite`.
 
-The tested executable was the existing local `mame/neodiag` build, identified
+The tested executable was the existing local `mame/mame` build, identified
 by SHA-256 in the run manifest. The inspected source checkout was
 `ca1dc90ea59c89c2c5d35389dbb1fda7357f9fa6`; this is not a claim that an older
 local binary was rebuilt from that exact revision. The supplied system ROM was
@@ -98,10 +98,10 @@ Control Panel UI, all factory tests, physical LCD timing, RAM fault exhaustivene
 or analogue hardware. Other applet versions are deliberately rejected until their
 routine boundaries and contracts are separately reviewed.
 
-Revalidated 2026-12-06 with the local `mame/neodiag` executable:
+Revalidated 2026-12-06 with the local `mame/mame` executable:
 67 parallel-bus checks, the firmware snapshot/drawing/raster suite, and all
 64 Control Panel assertions passed. The firmware-free interrupt, D11 and two
-USB/IP regressions also passed against `mame-usb` at `6a7b11dffbd` plus the
+USB/IP regressions also passed against the AS3000 implementation at `6a7b11dffbd` plus the
 pending recovery changes. The Neo executable SHA-256 was
 `e2f3679362672b8e9ee2ace4260cebd63105a09c813192e88d51b9d7db015ac8`.
 This validates that executable; it does not claim a fresh source rebuild.

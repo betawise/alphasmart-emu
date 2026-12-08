@@ -20,7 +20,7 @@ def digest(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mame", required=True, type=Path)
+    parser.set_defaults(mame=Path(__file__).resolve().parents[3] / "mame/mame")
     parser.add_argument("--rompath", required=True)
     parser.add_argument("--control-panel", required=True, type=Path)
     parser.add_argument("--output", type=Path, help="new directory for private logs and disposable state")
