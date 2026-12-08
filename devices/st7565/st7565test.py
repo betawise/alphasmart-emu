@@ -11,7 +11,7 @@ import tempfile
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mame", default="./neodiag")
+    parser.set_defaults(mame=Path(__file__).resolve().parents[3] / "mame/mame")
     parser.add_argument("--rompath", default="roms")
     parser.add_argument("--output", type=Path, help="new directory for logs and disposable state")
     parser.add_argument("--control-panel", type=Path,
@@ -23,7 +23,8 @@ def main():
     print(f"Artifacts: {output}")
     executable = Path(args.mame).resolve()
     rompath = os.pathsep.join(str(Path(p).resolve()) for p in args.rompath.split(os.pathsep))
-    for script, marker in [("parallel.lua", "PASS ST7565R"), ("neo.lua", "PASS Neo LCD")]:
+    for script, marker in [("parallel.lua", "PASS ST7565R"), ("neo.lua", "PASS Neo LCD"),
+                           ("../neo-memory/low-ram.lua", "PASS low Fxxx SRAM")]:
         temporary = output / Path(script).stem
         temporary.mkdir()
         command = [str(executable), "asneo", "-rompath", rompath,
@@ -32,7 +33,7 @@ def main():
                    "-cfg_directory", str(temporary), "-nvram_directory", str(temporary),
                    "-snapshot_directory", str(temporary / "snap"),
                    "-state_directory", str(temporary / "state"),
-                   "-autoboot_script", str(Path(__file__).with_name(script).resolve())]
+                   "-autoboot_script", str((Path(__file__).parent / script).resolve())]
         if script == "parallel.lua":
             command += ["-debug", "-debugger", "none"]
         (temporary / "command.json").write_text(json.dumps(command, indent=2) + "\n")
@@ -58,7 +59,7 @@ def main():
     if args.control_panel:
         return subprocess.run([
             "python3", str(Path(__file__).with_name("control-panel.py")),
-            "--mame", str(executable), "--rompath", rompath,
+            "--rompath", rompath,
             "--control-panel", str(args.control_panel.resolve()),
             "--output", str(output / "control-panel"),
         ], check=False).returncode
