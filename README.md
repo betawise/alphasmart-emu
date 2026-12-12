@@ -1,9 +1,57 @@
-# AlphaSmart MAME regression tests
+# AlphaSmart Emulator
 
-Device and emulator regression tests kept outside the MAME source tree so
-contributors can share them independently of upstream test placement.
-**Betawise feature tests stay in Betawise.** This repository contains no
-production emulation code, ROMs, firmware, MAME binaries, or saved sessions.
+Browser launcher and emulator regression tests for the AlphaSmart Neo and
+AlphaSmart 3000. BetaWise applet feature tests live in BetaWise.
+
+## Browser build
+
+The launcher builds from the committed `alphasmart` branch of
+[betawise/mame](https://github.com/betawise/mame/tree/alphasmart).
+The build checks out that branch in a temporary directory and applies our
+browser-specific patch. It prints the source commit and bundle sizes.
+
+Activate Emscripten 6.0.2 or later (the prototype was tested with 6.0.13),
+then run from this repository:
+
+```sh
+JOBS=2 bash build-web.sh
+python3 -m http.server --bind 127.0.0.1 --directory site 8000
+```
+
+Set `MAME_REPOSITORY=/absolute/path/to/mame` to use the committed
+`alphasmart` branch of a local checkout. Build and serve `site/` for a
+browser test or a Pages deployment.
+
+Open <http://localhost:8000/>. For Neo, select the original Neo Manager
+3.9.3 US Windows ZIP or its `Data1.cab`, then click **Start**. The page
+extracts and verifies the two System 3.15 ROM packages locally. The
+Windows `setup.exe` requires its companion cabinet. For a Mac DMG or
+an already extracted installation, supply the two loose Neo ROM files.
+AS3000 takes its own ROM packages and the `ks0066_f05.bin` LCD ROM. The
+optional SmartApplet picker passes `-applet` to either driver. Neo uses the
+applet-loading support included in `alphasmart` starting at `a0e5a25fcfb`. You can also supply a 4 MiB Neo flash image. The browser
+reads inputs locally into disposable storage. **Remember firmware on this
+browser** saves the selected machine’s verified ROMs in IndexedDB for later
+visits, including the AS3000 LCD ROM. Use **Forget firmware** to clear
+the selected machine’s copy. Applets, flash images, and
+writing are session-only. Keep firmware outside `site/`.
+
+### Firmware downloads
+
+The community has linked Internet Archive items for
+[Neo Manager 3.9.3 US Windows](https://archive.org/details/neomanager-3-9-3-uspc-1)
+and [AlphaSmart Manager 2.3](https://archive.org/details/asm-3000-manager-2.3-full-1).
+The launcher links to the download page for the selected model. Download
+the installer separately and choose the local file or files on the page.
+
+The local `ASM 3000 Manager 2.3 Full.zip` contains the exact AS3000
+`OS3KROM.OS3KOS` and `SMALLOS3KROM.OS3KOS` expected by MAME, along with
+SmartApplets including AlphaWord Plus. Its InstallShield cabinets differ
+from the Microsoft cabinet used by Neo Manager 3.9.3. For AS3000, unzip
+the installer and use a tool such as `unshield` with `data1.cab` and its
+companion files in the same directory. Select the ROMs from the
+`SmartApplets` output directory. Supply `ks0066_f05.bin` separately from
+the MAME ROM set.
 
 ## Requirements
 
@@ -29,7 +77,7 @@ The import validation section below records the component-test baseline.
 
 ## Combined emulator build
 
-The workspace uses the `feature/usb` branch in `mame/` for both models:
+The workspace uses the `alphasmart` branch in `mame/` for both models:
 
 ```sh
 make -C "$MAME_SOURCE_ROOT" -j2 SUBTARGET=mame \

@@ -1,7 +1,7 @@
 # Neo low SRAM regression
 
 Imported from the staged `asneo-emu` work. The production fix is already
-in `betawise/mame` (`7316e2fb0cb`), now on `feature/usb`.
+in `betawise/mame` (`7316e2fb0cb`), now on `alphasmart`.
 The [original investigation](R17_LOW_RAM_MMIO_20261118.md) records historical
 sources, commands and results; its old checkout paths are not prerequisites.
 
@@ -15,7 +15,7 @@ SDL_VIDEODRIVER=dummy mame/mame asneo -rompath /path/to/private/roms \
   -video none -sound none -nothrottle -seconds_to_run 8 \
   -nvram_directory "$work/nvram" -cfg_directory "$work/cfg" \
   -autoboot_delay 0 \
-  -autoboot_script mame-alphasmart-tests/devices/neo-memory/low-ram.lua
+  -autoboot_script alphasmart-emu/devices/neo-memory/low-ram.lua
 ```
 
 Require exit zero and `PASS low Fxxx SRAM`. The test samples original System 3

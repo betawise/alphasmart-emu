@@ -1,6 +1,7 @@
-# MAME AlphaSmart tests
+# AlphaSmart Emulator
 
-This repository holds MAME device and emulator validation. Tests of Betawise
+This repository holds the browser launcher, build scripts, and MAME device
+and emulator validation. Tests of Betawise
 features belong in the Betawise repository; do not import them here.
 
 Evaluate Neo screens locally and deterministically, without network/model

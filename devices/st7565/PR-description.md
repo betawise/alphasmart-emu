@@ -13,7 +13,7 @@ Remaining limitations are documented in the device: serial/pin-level bus interfa
 
 Validation:
 - Rebuilt neodiag (release64) using the new video-device dependency.
-- External validation passed: from the MAME directory, run `python3 ../mame-alphasmart-tests/devices/st7565/st7565test.py --mame ./mame --rompath /path/to/roms` with the separately supplied validation scripts.
+- External validation passed: from the MAME directory, run `python3 ../alphasmart-emu/devices/st7565/st7565test.py --mame ./mame --rompath /path/to/roms` with the separately supplied validation scripts.
 - Parallel-bus suite: 64 checks through real MAME devices, including debugger reads, pending-command/latch save-state restoration, reset/RAM preservation, geometry and rendering modes.
 - Firmware suite: full 264x64 drawing/capture, both controller boundaries, reusable pixel-exact screen save/restore, and all seven raster operations.
 - git diff --check passed.

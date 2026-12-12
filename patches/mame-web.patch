@@ -1,0 +1,60 @@
+diff --git a/scripts/genie.lua b/scripts/genie.lua
+index 86844d7f1cb..6c71ca662e6 100644
+--- a/scripts/genie.lua
++++ b/scripts/genie.lua
+@@ -1131,7 +1131,8 @@ configuration { "asmjs" }
+ 		"-s USE_SDL_TTF=3",
+ 		"-s DEFAULT_LIBRARY_FUNCS_TO_INCLUDE=\"['\\$$ERRNO_CODES']\"",
+ 		"-s EXPORTED_FUNCTIONS=\"['_main', '_malloc', '__ZN15running_machine30emscripten_get_running_machineEv', '__ZN15running_machine17emscripten_get_uiEv', '__ZN15running_machine20emscripten_get_soundEv', '__ZN15mame_ui_manager12set_show_fpsEb', '__ZNK15mame_ui_manager8show_fpsEv', '__ZN13sound_manager4muteEbh', '__ZN15running_machine15emscripten_saveEPKc', '__ZN15running_machine15emscripten_loadEPKc', '__ZN15running_machine21emscripten_hard_resetEv', '__ZN15running_machine21emscripten_soft_resetEv', '__ZN15running_machine15emscripten_exitEv']\"",
+-		"-s EXPORTED_RUNTIME_METHODS=\"['cwrap']\"",
++		"-s EXPORTED_RUNTIME_METHODS=\"" ..
++			(_OPTIONS["subtarget"] == "alphasmartweb" and "['cwrap','FS']" or "['cwrap']") .. "\"",
+ 		"-s ERROR_ON_UNDEFINED_SYMBOLS=0",
+ 		"-s STACK_SIZE=5MB",
+ 		"-s MAX_WEBGL_VERSION=2",
+diff --git a/scripts/src/3rdparty.lua b/scripts/src/3rdparty.lua
+index 90240379bde..c17f2b76310 100644
+--- a/scripts/src/3rdparty.lua
++++ b/scripts/src/3rdparty.lua
+@@ -1921,7 +1921,7 @@ project "residfp"
+ 		MAME_DIR .. "3rdparty/residfp",
+ 	}
+ 
+-	if _OPTIONS["gcc"]~=nil and string.find(_OPTIONS["gcc"], "clang") then
++	if _OPTIONS["gcc"]~=nil and (string.find(_OPTIONS["gcc"], "clang") or _OPTIONS["gcc"]=="asmjs") then
+ 		configuration { "gmake or ninja or jcdb" }
+ 			buildoptions_cpp {
+ 				"-Wno-mismatched-tags",
+diff --git a/src/emu/machine.cpp b/src/emu/machine.cpp
+index bf451940140..96d517cafa5 100644
+--- a/src/emu/machine.cpp
++++ b/src/emu/machine.cpp
+@@ -1430,6 +1430,10 @@ void running_machine::emscripten_main_loop()
+ 	else
+ 		machine->m_video->frame_update();
+ 
++	EM_ASM({
++		Module['onMameSpeed']?.($0, $1);
++	}, machine->video().speed_percent(), machine->m_paused);
++
+ 	// cancel the emscripten loop if the system has been told to exit
+ 	if (machine->exit_pending())
+ 	{
+diff --git a/src/osd/modules/lib/osdobj_common.cpp b/src/osd/modules/lib/osdobj_common.cpp
+index 9625bae6774..ba0a11b5730 100644
+--- a/src/osd/modules/lib/osdobj_common.cpp
++++ b/src/osd/modules/lib/osdobj_common.cpp
+@@ -225,7 +225,12 @@ void osd_common_t::register_options()
+ 	REGISTER_MODULE(m_mod_man, FONT_NONE);
+ 
+ #if defined(SDLMAME_EMSCRIPTEN)
+-	REGISTER_MODULE(m_mod_man, RENDERER_SDL1); // don't bother trying to use video acceleration in browsers
++	// Prefer the software renderer for the SDL version used by the browser build.
++#if defined(SDLMAME_SDL3)
++	REGISTER_MODULE(m_mod_man, RENDERER_SDL3SOFT);
++#else
++	REGISTER_MODULE(m_mod_man, RENDERER_SDL1);
++#endif
+ #endif
+ #if defined(OSD_WINDOWS)
+ 	REGISTER_MODULE(m_mod_man, RENDERER_D3D); // this is only built for OSD=windows, there's no dummy stub
