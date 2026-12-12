@@ -8,6 +8,10 @@ if [[ -z ${EMSDK:-} ]] || ! command -v emmake >/dev/null || ! command -v emcc >/
     exit 1
 fi
 
+if [[ -n ${BETAWISE_APPLETS_ZIP:-} ]]; then
+    BETAWISE_APPLETS_ZIP=$(realpath "$BETAWISE_APPLETS_ZIP")
+fi
+
 # A local repository is also accepted. Always build its committed branch.
 repository=${MAME_REPOSITORY:-https://github.com/betawise/mame.git}
 work=$(mktemp -d "${TMPDIR:-/tmp}/alphasmart-web.XXXXXX")
@@ -24,13 +28,17 @@ printf 'MAME alphasmart revision: %s\n' "$revision"
 git apply --check "$project/patches/mame-web.patch"
 git apply "$project/patches/mame-web.patch"
 
+mkdir -p "$work/site/dist"
+if [[ -n ${BETAWISE_APPLETS_ZIP:-} ]]; then
+    python3 "$project/pack-applets.py" "$BETAWISE_APPLETS_ZIP" "$work/site/dist"
+fi
+
 embuilder build sdl3 sdl3_ttf
 emmake make -j"${JOBS:-2}" SUBTARGET=alphasmartweb WEBASSEMBLY=1 \
     BUILDDIR=build/alphasmartweb OPTIMIZE=2 SYMBOLS=0 \
     SOURCES=src/mame/skeleton/alphasneo.cpp,src/mame/skeleton/alphasma3k.cpp
 
 # Publish only explicit build outputs and launcher sources.
-mkdir -p "$work/site/dist"
 cp "$project/web/"{index.html,style.css,launcher.js,manager-import.js,lzx.js,firmware-cache.js} "$work/site/"
 cp alphasmartweb.js alphasmartweb.wasm "$work/site/dist/"
 if [[ -f alphasmartweb.data ]]; then

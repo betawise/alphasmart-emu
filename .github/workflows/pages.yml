@@ -29,7 +29,7 @@ jobs:
         run: |
           mame_sha=$(git ls-remote --exit-code "$MAME_REPOSITORY" refs/heads/alphasmart | cut -f1)
           [[ "$mame_sha" =~ ^[a-f0-9]{40}$ ]]
-          web_sha=$(git ls-tree HEAD -- web patches/mame-web.patch build-web.sh .github/workflows/pages.yml | git hash-object --stdin)
+          web_sha=$(git ls-tree HEAD -- web patches/mame-web.patch build-web.sh pack-applets.py .github/workflows/pages.yml | git hash-object --stdin)
           revisions="$RUNNER_TEMP/emulator-revisions.txt"
           printf '%s\n%s\n' "$mame_sha" "$web_sha" > "$revisions"
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
@@ -50,11 +50,17 @@ jobs:
             esac
           fi
           printf 'publish=true\nmame_sha=%s\n' "$mame_sha" >> "$GITHUB_OUTPUT"
+      - name: Download the BetaWise applet release
+        if: steps.revisions.outputs.publish == 'true'
+        run: |
+          curl --fail --location --retry 2 --output "$RUNNER_TEMP/betawise-applets.zip" \
+            https://github.com/betawise/betawise/releases/download/v0.3/betawise-applets-0.3.zip
       - name: Install Emscripten and build the site
         if: steps.revisions.outputs.publish == 'true'
         env:
           MAME_EXPECTED_SHA: ${{ steps.revisions.outputs.mame_sha }}
           JOBS: "2"
+          BETAWISE_APPLETS_ZIP: ${{ runner.temp }}/betawise-applets.zip
         run: |
           sdk="$RUNNER_TEMP/alphasmart-emsdk"
           git clone --depth=1 --branch 6.0.13 https://github.com/emscripten-core/emsdk.git "$sdk"
@@ -65,6 +71,22 @@ jobs:
           test -s site/index.html
           test -s site/dist/alphasmartweb.wasm
           cp "$RUNNER_TEMP/emulator-revisions.txt" site/build-revisions.txt
+      - name: Publish BetaWise license notices
+        if: steps.revisions.outputs.publish == 'true'
+        run: |
+          raw=https://raw.githubusercontent.com
+          notices=site/betawise-notices.txt
+          printf '%s\n\n' 'BetaWise v0.3 source and pinned dependencies: https://github.com/betawise/betawise/tree/v0.3' > "$notices"
+          for source in \
+            betawise/betawise/v0.3/LICENSE \
+            micropython/micropython/0fd6c573ea815774668bbb16b8e197c8822368b2/LICENSE \
+            jrincayc/ucblogo-code/a0215433f07384e4c42fe247525867f11e6f32f7/LICENSE \
+            ucb-bar/berkeley-softfloat-3/07ebd29db0cfb55723a79fbbffe99103ef38e305/COPYING.txt
+          do
+            printf '\n%s\n\n' "$source" >> "$notices"
+            curl --fail --silent --show-error --location --retry 2 "$raw/$source" >> "$notices"
+          done
+          sed -i 's/href="betawise-notices.txt" hidden/href="betawise-notices.txt"/' site/index.html
       - uses: actions/upload-pages-artifact@v4
         if: steps.revisions.outputs.publish == 'true'
         with:
