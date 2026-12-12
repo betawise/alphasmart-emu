@@ -15,6 +15,11 @@ trap 'rm -rf -- "$work"' EXIT
 git clone --depth=1 --branch alphasmart --single-branch --no-tags --no-local "$repository" "$work/mame"
 cd "$work/mame"
 revision=$(git rev-parse HEAD)
+if [[ -n ${MAME_EXPECTED_SHA:-} && "$revision" != "$MAME_EXPECTED_SHA" ]]; then
+    printf 'The alphasmart branch moved from %s to %s. Rerun the build.\n' \
+        "$MAME_EXPECTED_SHA" "$revision" >&2
+    exit 1
+fi
 printf 'MAME alphasmart revision: %s\n' "$revision"
 git apply --check "$project/patches/mame-web.patch"
 git apply "$project/patches/mame-web.patch"
