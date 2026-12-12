@@ -1,4 +1,4 @@
-import {firmwareCache} from "./firmware-cache.js";
+import {firmwareCache, openSessionCache} from "./firmware-cache.js";
 import {importNeoManager} from "./manager-import.js";
 
 // Keep the loader and its WASM payload on the same cache revision.
@@ -33,7 +33,8 @@ const loose = byId("loose-roms");
 const form = byId("launch");
 const restart = byId("restart");
 
-restart.addEventListener("click", () => location.reload());
+const saveSession = byId("save-session");
+const nvramFiles = {asneo: ["ramnv", "flashnv"], asma3k: ["nvram", "flash"]};
 
 function hasLooseSelection(machine) {
     return roms[machine].some((_, index) => byId(romInputs[index]).files.length > 0);
@@ -141,6 +142,48 @@ const canvas = byId("canvas");
 const log = byId("log");
 const speed = byId("speed");
 
+const resetSession = byId("reset-session");
+resetSession.addEventListener("click", async () => {
+    if (start.disabled)
+        return;
+    const machine = model.value;
+    const name = model.selectedOptions[0].textContent;
+    if (!window.confirm(`Delete saved RAM and flash for ${name}, including its files, settings, and installed applets?`))
+        return;
+    start.disabled = true;
+    resetSession.disabled = true;
+    forget.disabled = true;
+    model.disabled = true;
+    try {
+        const clearSavedSession = async () => {
+            const session = await openSessionCache(machine);
+            try {
+                await session.clear();
+            } finally {
+                session.close();
+            }
+        };
+        if (navigator.locks) {
+            await navigator.locks.request(`alphasmart-emu:${machine}`, {ifAvailable: true}, async lock => {
+                if (!lock)
+                    throw new Error("Close the emulator for this model in the other tab first.");
+                await clearSavedSession();
+            });
+        } else {
+            await clearSavedSession();
+        }
+        status.textContent = `${name} reset. Start emulator to begin a new session.`;
+    } catch (error) {
+        status.textContent = `Could not reset the saved session. ${error.message}`;
+    } finally {
+        model.disabled = false;
+        resetSession.disabled = false;
+        forget.disabled = false;
+        start.disabled = false;
+    }
+});
+
+
 function print(line) {
     log.textContent = (log.textContent + line + "\n").slice(-16000);
 }
@@ -205,6 +248,91 @@ byId("launch").addEventListener("submit", async event => {
     }
     forget.disabled = false;
 
+    let savedSession;
+    let session;
+    let releaseSessionLock;
+    let persistenceMessage = flash ? "Temporary session using the supplied flash image." : "";
+    if (!persistenceMessage && navigator.locks) {
+        try {
+            await new Promise((resolve, reject) => {
+                navigator.locks.request(`alphasmart-emu:${machine}`, {ifAvailable: true}, lock => {
+                    if (!lock)
+                        persistenceMessage = "Temporary session. This model is open in another tab.";
+                    resolve();
+                    if (lock)
+                        return new Promise(release => { releaseSessionLock = release; });
+                }).catch(reject);
+            });
+        } catch {
+            persistenceMessage = "Browser session storage is unavailable.";
+        }
+    }
+
+    let persistent = !persistenceMessage;
+    if (persistent) {
+        try {
+            session = await openSessionCache(machine);
+            savedSession = await session.load();
+        } catch {
+            persistent = false;
+            session?.close();
+            releaseSessionLock?.();
+            persistenceMessage = "Browser session storage is unavailable.";
+        }
+    }
+
+    let defaultApplets;
+    if (!savedSession && !flash && !applet && byId("betawise-applets").checked) {
+        try {
+            const response = await fetch(buildAsset(`${machine}.os3kbundle`));
+            if (response.ok)
+                defaultApplets = new Uint8Array(await response.arrayBuffer());
+        } catch (error) {
+            print(`Could not load BetaWise applets: ${error.message}`);
+        }
+    }
+
+    const nvramDir = `/nvram/${machine}`;
+    let machineRunning = false;
+    async function checkpoint() {
+        if (!persistent || !machineRunning)
+            return;
+        const wasm = window.Module;
+        wasm._alphasmart_checkpoint_nvram();
+        const files = Object.fromEntries(nvramFiles[machine].map(name =>
+            [name, wasm.FS.readFile(`${nvramDir}/${name}`)]));
+        await session.save(files);
+    }
+
+    function reportSaveError(error) {
+        status.textContent = `Could not save session. ${error.message}`;
+    }
+
+    saveSession.onclick = async () => {
+        saveSession.disabled = true;
+        try {
+            await checkpoint();
+            status.textContent = "Session saved.";
+        } catch (error) {
+            reportSaveError(error);
+        } finally {
+            saveSession.disabled = false;
+        }
+    };
+    restart.onclick = async () => {
+        restart.disabled = true;
+        try {
+            await checkpoint();
+            location.reload();
+        } catch (error) {
+            reportSaveError(error);
+            restart.disabled = false;
+        }
+    };
+    function saveOnDeparture() {
+        void checkpoint().catch(reportSaveError);
+    }
+
     const started = performance.now();
     let nextSpeedUpdate = started;
     let speedTimeout;
@@ -214,6 +342,8 @@ byId("launch").addEventListener("submit", async event => {
         "-window", "-video", "soft", "-sound", "none", "-skip_gameinfo"];
     if (applet)
         args.push("-applet", "/startup.os3kapp");
+    else if (defaultApplets)
+        args.push("-applet", "/betawise.os3kbundle");
     window.Module = {
         canvas,
         arguments: args,
@@ -227,9 +357,15 @@ byId("launch").addEventListener("submit", async event => {
                 fs.writeFile(`/roms/${machine}/${name}`, bytes);
             if (applet)
                 fs.writeFile("/startup.os3kapp", applet);
-            if (flash) {
-                fs.mkdirTree("/nvram/asneo");
-                fs.writeFile("/nvram/asneo/flashnv", flash);
+            if (defaultApplets)
+                fs.writeFile("/betawise.os3kbundle", defaultApplets);
+            if (savedSession || flash) {
+                fs.mkdirTree(nvramDir);
+                if (flash)
+                    fs.writeFile(`${nvramDir}/flashnv`, flash);
+                else
+                    for (const name of nvramFiles[machine])
+                        fs.writeFile(`${nvramDir}/${name}`, savedSession[name]);
             }
         }],
         onRuntimeInitialized() {
@@ -240,7 +376,7 @@ byId("launch").addEventListener("submit", async event => {
             form.hidden = true;
             form.parentElement.classList.add("running");
             restart.hidden = false;
-            status.textContent = "Click the display to type.";
+            status.textContent = persistenceMessage || "Click the display to type.";
             speedTimeout = setTimeout(() => {
                 speed.textContent = "No speed samples received";
             }, 5000);
@@ -249,12 +385,25 @@ byId("launch").addEventListener("submit", async event => {
         onMameSpeed(ratio, paused) {
             clearTimeout(speedTimeout);
             const now = performance.now();
+            if (!machineRunning) {
+                machineRunning = true;
+                saveSession.hidden = !persistent;
+                if (persistent) {
+                    document.addEventListener("visibilitychange", () => {
+                        if (document.hidden)
+                            saveOnDeparture();
+                    });
+                    window.addEventListener("pagehide", saveOnDeparture);
+                }
+            }
             if (now < nextSpeedUpdate)
                 return;
             speed.textContent = paused ? "Paused" : `${(100 * ratio).toFixed(1)}%`;
             nextSpeedUpdate = now + 500;
         },
         onAbort(reason) {
+            persistent = false;
+            saveSession.hidden = true;
             clearTimeout(speedTimeout);
             speed.textContent = "Unavailable";
             byId("diagnostics").hidden = false;
@@ -265,6 +414,8 @@ byId("launch").addEventListener("submit", async event => {
     const script = document.createElement("script");
     script.src = buildAsset("alphasmartweb.js");
     script.onerror = () => {
+        session?.close();
+        releaseSessionLock?.();
         speed.textContent = "Unavailable";
         status.textContent = "Could not load dist/alphasmartweb.js.";
         start.disabled = false;

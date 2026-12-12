@@ -27,14 +27,25 @@ Open <http://localhost:8000/>. For Neo, select the original Neo Manager
 extracts and verifies the two System 3.15 ROM packages locally. The
 Windows `setup.exe` requires its companion cabinet. For a Mac DMG or
 an already extracted installation, supply the two loose Neo ROM files.
-AS3000 takes its own ROM packages and the `ks0066_f05.bin` LCD ROM. The
-optional SmartApplet picker passes `-applet` to either driver. Neo uses the
-applet-loading support included in `alphasmart` starting at `a0e5a25fcfb`. You can also supply a 4 MiB Neo flash image. The browser
-reads inputs locally into disposable storage. **Remember firmware on this
-browser** saves the selected machine’s verified ROMs in IndexedDB for later
-visits, including the AS3000 LCD ROM. Use **Forget firmware** to clear
-the selected machine’s copy. Applets, flash images, and
-writing are session-only. Keep firmware outside `site/`.
+AS3000 takes its own ROM packages and the `ks0066_f05.bin` LCD ROM. The optional SmartApplet picker works with either driver. You can also
+supply a 4 MiB Neo flash image for a temporary session.
+
+**Remember firmware on this browser** saves verified ROMs in IndexedDB.
+Emulated RAM and flash are saved separately for each model when the tab
+is hidden or closed. **Save session** confirms that a checkpoint completed,
+and **New session** saves before returning to setup. The next launch of that model
+restores its saved RAM and flash. Use **Reset saved session** under
+**Startup options** to delete that model’s saved RAM and flash. The next
+launch boots from the firmware and saves a new session. Remembered ROMs
+are kept.
+
+Fresh Pages sessions start with DebugTool, Hello World, and MicroPython
+Extra from [BetaWise v0.3](https://github.com/betawise/betawise/releases/tag/v0.3).
+The Neo also gets UCBLogo and the standard Neo terminal font. A user-supplied
+applet takes precedence. For a local build, set `BETAWISE_APPLETS_ZIP` to the
+release ZIP to include the same applets. Applet source, including pinned
+upstream dependencies, is available at the [BetaWise release source
+tree](https://github.com/betawise/betawise/tree/v0.3).
 
 ### GitHub Pages
 

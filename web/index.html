@@ -10,6 +10,7 @@
 <main>
   <header>
     <h1>AlphaSmart Emulator</h1>
+    <button id="save-session" type="button" hidden>Save session</button>
     <button id="restart" type="button" hidden>New session</button>
   </header>
 
@@ -57,12 +58,15 @@
       <details class="options">
         <summary>Startup options</summary>
         <div class="file-list">
+          <label class="check"><input type="checkbox" id="betawise-applets" checked> Start with BetaWise applets</label>
+          <a id="applet-notices" href="betawise-notices.txt" hidden>BetaWise applet licenses and source</a>
           <label class="file-field">SmartApplet
             <input id="applet" type="file" accept=".os3kapp">
           </label>
           <label id="flash-label" class="file-field">Neo flash image (4 MiB)
             <input id="flash" type="file" accept=".bin,.rom">
           </label>
+          <button id="reset-session" type="button">Reset saved session</button>
         </div>
       </details>
       <button id="start" class="primary" type="submit" disabled>Start emulator</button>
