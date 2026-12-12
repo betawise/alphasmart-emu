@@ -1,0 +1,85 @@
+name: Publish emulator
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 9 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      publish: ${{ steps.revisions.outputs.publish }}
+    env:
+      MAME_REPOSITORY: https://github.com/betawise/mame.git
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check revisions against the live site
+        id: revisions
+        shell: bash
+        run: |
+          mame_sha=$(git ls-remote --exit-code "$MAME_REPOSITORY" refs/heads/alphasmart | cut -f1)
+          [[ "$mame_sha" =~ ^[a-f0-9]{40}$ ]]
+          web_sha=$(git ls-tree HEAD -- web patches/mame-web.patch build-web.sh .github/workflows/pages.yml | git hash-object --stdin)
+          revisions="$RUNNER_TEMP/emulator-revisions.txt"
+          printf '%s\n%s\n' "$mame_sha" "$web_sha" > "$revisions"
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            live="$RUNNER_TEMP/deployed-emulator-revisions.txt"
+            status=$(curl --silent --show-error --location --retry 2 --max-time 20 \
+              --output "$live" --write-out '%{http_code}' \
+              "https://betawise.github.io/alphasmart-emu/build-revisions.txt?run=$GITHUB_RUN_ID")
+            case "$status" in
+              200)
+                if cmp -s "$revisions" "$live"; then
+                  echo 'The live site already matches the current revisions.'
+                  echo 'publish=false' >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+                ;;
+              404) echo 'No deployed revision file yet.' ;;
+              *) echo "Could not read deployed revisions (HTTP $status)." >&2; exit 1 ;;
+            esac
+          fi
+          printf 'publish=true\nmame_sha=%s\n' "$mame_sha" >> "$GITHUB_OUTPUT"
+      - name: Install Emscripten and build the site
+        if: steps.revisions.outputs.publish == 'true'
+        env:
+          MAME_EXPECTED_SHA: ${{ steps.revisions.outputs.mame_sha }}
+          JOBS: "2"
+        run: |
+          sdk="$RUNNER_TEMP/alphasmart-emsdk"
+          git clone --depth=1 --branch 6.0.13 https://github.com/emscripten-core/emsdk.git "$sdk"
+          "$sdk/emsdk" install 6.0.13
+          "$sdk/emsdk" activate 6.0.13
+          source "$sdk/emsdk_env.sh"
+          bash build-web.sh
+          test -s site/index.html
+          test -s site/dist/alphasmartweb.wasm
+          cp "$RUNNER_TEMP/emulator-revisions.txt" site/build-revisions.txt
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.revisions.outputs.publish == 'true'
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

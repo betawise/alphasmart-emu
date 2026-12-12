@@ -36,6 +36,20 @@ visits, including the AS3000 LCD ROM. Use **Forget firmware** to clear
 the selected machine’s copy. Applets, flash images, and
 writing are session-only. Keep firmware outside `site/`.
 
+### GitHub Pages
+
+Set **Settings → Pages → Source** to **GitHub Actions**. Once the workflow
+is on `master`, run **Publish emulator** from the Actions tab for the first
+deployment. Later changes are picked up by the nightly check, or you can
+run **Publish emulator** again to deploy immediately.
+
+The nightly check runs at 09:23 UTC and skips the WASM build when the live
+`build-revisions.txt` matches both MAME's `alphasmart` SHA and a hash of the
+web build inputs. The deployed revision file lists the MAME commit on the
+first line and the web input hash on the second. The manual trigger always
+builds. Changes limited to tests or documentation do not affect the web
+input hash.
+
 ### Firmware downloads
 
 The community has linked Internet Archive items for
