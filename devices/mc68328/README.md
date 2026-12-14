@@ -11,3 +11,10 @@ The probe writes a word and then writes each byte lane separately through
 the CPU program space. It checks the full value after each operation on
 CSA, CSB, CSC, and CSD. MAME runs in a temporary directory with disposable
 configuration and NVRAM.
+
+
+For shared-device changes, also run the stock Palm m100 and PLS1000
+[compatibility replays](STOCK_REPLAY.md). They preserve the native input
+sequences and generate explicit screen-review checklists; completion alone
+is not UI acceptance. The guide records the known m100 wake failure and the
+remaining PLS1000 cartridge-coverage gap.
