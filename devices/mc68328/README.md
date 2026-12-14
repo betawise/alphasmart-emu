@@ -16,5 +16,5 @@ configuration and NVRAM.
 For shared-device changes, also run the stock Palm m100 and PLS1000
 [compatibility replays](STOCK_REPLAY.md). They preserve the native input
 sequences and generate explicit screen-review checklists; completion alone
-is not UI acceptance. The guide records the known m100 wake failure and the
-remaining PLS1000 cartridge-coverage gap.
+is not UI acceptance. The guide records the m100 wake-probe limitation and
+the validated PLS1000 Algebra cartridge/input scenario.

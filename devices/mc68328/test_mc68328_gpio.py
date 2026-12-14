@@ -22,8 +22,11 @@ class GPIOTest(unittest.TestCase):
         original = (root/'src/devices/machine/mc68328.cpp').read_text()
         source += re.search(r'void mc68ez328_device::scr_w\(.*?\n}', original, re.S).group()
         header = (root/'src/devices/machine/mc68328.h').read_text()
-        getter = re.search(r'u8 port_e_output\(\) const \{[^}]+\}', header)
-        self.assertIsNotNone(getter, 'missing atomic GPIO drive-level accessor')
+        accessors = {ports: '\n'.join(re.findall(
+            rf'(?:template <int Line> )?auto out_port_[{ports}]\(\) \{{[^}}]+\}}', header))
+            for ports in ['abcdefg', 'jkm']}
+        for ports, methods_text in accessors.items():
+            self.assertEqual(len(methods_text.splitlines()), 2 * len(ports))
         methods = re.findall(r'^(void|u8) (mc68328_base_device|mc68328_device|mc68ez328_device)::(\w+)\(([^)]*)\)', source, re.M)
         declarations = {cls: '\n'.join(f'{ret} {name}({args});' for ret, owner, name, args in methods if owner == cls)
                         for cls in ['mc68328_base_device', 'mc68328_device', 'mc68ez328_device']}
@@ -40,9 +43,16 @@ struct callback {
     std::function<int()> input;
     std::function<void(int)> output;
     int calls=0, last=-1;
+    auto bind() { return std::ref(*this); }
     bool isunset() const { return !input; }
     int operator()() { return input(); }
     void operator()(int state) { ++calls;last=state;if(output)output(state); }
+};
+struct devcb_write8 {
+    std::function<void(u8)> output;
+    int calls=0, last=-1;
+    auto bind() { return std::ref(*this); }
+    void operator()(u8 levels) { ++calls;last=levels;if(output)output(levels); }
 };
 struct devcb_read_line {template<unsigned N> using array=std::array<callback,N>;};
 struct devcb_write_line {template<unsigned N> using array=std::array<callback,N>;};
@@ -55,33 +65,43 @@ public:
     void scr_w(u8) {}
     u8 m_pdirqedge=0,m_pdpol=0,m_pdirqen=0;
     u8 m_padir=0,m_padata=0,m_pasel=0,m_papuen=0;
+    devcb_write8 m_out_port_a_byte_cb;
     devcb_write_line::array<8> m_out_port_a_cb;
     devcb_read_line::array<8> m_in_port_a_cb;
     u8 m_pbdir=0,m_pbdata=0,m_pbsel=0,m_pbpuen=0;
+    devcb_write8 m_out_port_b_byte_cb;
     devcb_write_line::array<8> m_out_port_b_cb;
     devcb_read_line::array<8> m_in_port_b_cb;
     u8 m_pcdir=0,m_pcdata=0,m_pcsel=0,m_pcpuen=0;
+    devcb_write8 m_out_port_c_byte_cb;
     devcb_write_line::array<8> m_out_port_c_cb;
     devcb_read_line::array<8> m_in_port_c_cb;
     u8 m_pddir=0,m_pddata=0,m_pdsel=0,m_pdpuen=0;
+    devcb_write8 m_out_port_d_byte_cb;
     devcb_write_line::array<8> m_out_port_d_cb;
     devcb_read_line::array<8> m_in_port_d_cb;
     u8 m_pedir=0,m_pedata=0,m_pesel=0,m_pepuen=0;
+    devcb_write8 m_out_port_e_byte_cb;
     devcb_write_line::array<8> m_out_port_e_cb;
     devcb_read_line::array<8> m_in_port_e_cb;
     u8 m_pfdir=0,m_pfdata=0,m_pfsel=0,m_pfpuen=0;
+    devcb_write8 m_out_port_f_byte_cb;
     devcb_write_line::array<8> m_out_port_f_cb;
     devcb_read_line::array<8> m_in_port_f_cb;
     u8 m_pgdir=0,m_pgdata=0,m_pgsel=0,m_pgpuen=0;
+    devcb_write8 m_out_port_g_byte_cb;
     devcb_write_line::array<8> m_out_port_g_cb;
     devcb_read_line::array<8> m_in_port_g_cb;
     u8 m_pjdir=0,m_pjdata=0,m_pjsel=0,m_pjpuen=0;
+    devcb_write8 m_out_port_j_byte_cb;
     devcb_write_line::array<8> m_out_port_j_cb;
     devcb_read_line::array<8> m_in_port_j_cb;
     u8 m_pkdir=0,m_pkdata=0,m_pksel=0,m_pkpuen=0;
+    devcb_write8 m_out_port_k_byte_cb;
     devcb_write_line::array<8> m_out_port_k_cb;
     devcb_read_line::array<8> m_in_port_k_cb;
     u8 m_pmdir=0,m_pmdata=0,m_pmsel=0,m_pmpuen=0;
+    devcb_write8 m_out_port_m_byte_cb;
     devcb_write_line::array<8> m_out_port_m_cb;
     devcb_read_line::array<8> m_in_port_m_cb;
 '''
@@ -123,14 +143,6 @@ int main() {
         bias(0);assert((read()&6)==0);
         select(0);assert(read()==0); // dedicated-function mux handling unchanged
     }
-    mc68328_base_device c;
-    std::vector<u8> vectors;
-    auto callback=[&](int) {vectors.push_back(c.port_e_output());};
-    c.m_out_port_e_cb[1].output=callback;c.m_out_port_e_cb[2].output=callback;
-    c.pesel_w(6);c.pedata_w(0);vectors.clear();c.pedir_w(6);
-    assert(vectors.size()==2 && vectors[0]==u8(~6) && vectors[1]==u8(~6));
-    vectors.clear();c.pesel_w(0);
-    assert(vectors.size()==2 && vectors[0]==255 && vectors[1]==255);
 }
 '''
         # Exercise each production handler, including the original-only J/K/M.
@@ -164,6 +176,52 @@ int main() {
 """
             if port in 'defgkm':
                 port_checks += 'inputs[1].input={};inputs[2].input={};dir(0);bias(2);assert((read()&6)==2);\n'
+            port_checks += f"""
+        // Bind the real header overloads; whole-port notification is once
+        // per register update, with both changed pins already represented.
+        auto &whole=c.out_port_{port}().get();
+        assert(&whole==&c.m_out_port_{port}_byte_cb);
+        assert(&c.out_port_{port}<1>().get()==&outputs[1]);
+        inputs[1].input={{}};inputs[2].input={{}};
+        select(0xff);dir(0xff);
+        for(u8 pattern : {{0xa5,0x5a}}) {{
+            int count=whole.calls;data(pattern);
+            assert(whole.calls==count+1 && whole.last==pattern);
+            for(int bit=0;bit<8;++bit) assert(outputs[bit].last==BIT(pattern,bit));
+        }}
+        dir(0);select(0xff);data(0);
+        std::vector<u8> vectors;
+        whole.output=[&](u8 levels) {{vectors.push_back(levels);}};
+        int bit_calls=0;
+        outputs[1].output=[&](int) {{++bit_calls;assert(vectors.back()==whole.last);}};
+        outputs[2].output=outputs[1].output;
+        dir(6);
+        assert(vectors==std::vector<u8>{{u8(~6)}} && bit_calls==2);
+        vectors.clear();bit_calls=0;
+        data(6);
+        assert(vectors==std::vector<u8>{{255}} && bit_calls==2);
+        vectors.clear();bit_calls=0;
+        data(0);
+        assert(vectors==std::vector<u8>{{u8(~6)}} && bit_calls==2);
+        vectors.clear();bit_calls=0;
+        dir(0);
+        assert(vectors==std::vector<u8>{{255}} && bit_calls==2);
+        vectors.clear();bit_calls=0;
+        dir(0); // unchanged direction produces neither callback form
+        assert(vectors.empty() && bit_calls==0);
+"""
+            if port != 'd':
+                port_checks += """
+        dir(6);vectors.clear();bit_calls=0;
+        select(0);
+        assert(vectors==std::vector<u8>{255} && bit_calls==2);
+        vectors.clear();bit_calls=0;
+        select(6);
+        assert(vectors==std::vector<u8>{u8(~6)} && bit_calls==2);
+        vectors.clear();bit_calls=0;
+        select(6);
+        assert(vectors.empty() && bit_calls==0);
+"""
             port_checks += '    }\n'
         port_checks += r'''
     {
@@ -175,9 +233,15 @@ int main() {
     }
     {
         mc68ez328_device c;
-        c.padata_w(0);c.padir_w(6);c.scr_w(1);
+        c.padata_w(0);c.padir_w(6);
+        std::vector<u8> vectors;
+        c.out_port_a().get().output=[&](u8 levels) {vectors.push_back(levels);};
+        c.scr_w(1);
+        assert(vectors==std::vector<u8>{u8(~6)});vectors.clear();
         assert(c.m_out_port_a_cb[1].last==0 && c.m_out_port_a_cb[2].last==0);
         c.scr_w(0);
+        assert(vectors==std::vector<u8>{255});vectors.clear();
+        c.scr_w(0);assert(vectors.empty());
         assert(c.m_out_port_a_cb[1].last==1 && c.m_out_port_a_cb[2].last==1);
         assert(c.padata_r()==0);
     }
@@ -185,6 +249,6 @@ int main() {
         checks = checks.rsplit('}', 1)[0] + port_checks + '}\n'
         with tempfile.TemporaryDirectory(prefix='mc68328-gpio-') as directory:
             cpp=Path(directory)/'test.cpp';exe=Path(directory)/'test'
-            cpp.write_text(fixture+getter.group()+'\n'+declarations['mc68328_base_device']+'\n};\n'+''.join('class '+cls+' : public mc68328_base_device {public:\n'+declarations[cls]+'\n};\n' for cls in ['mc68328_device','mc68ez328_device'])+source+checks)
+            cpp.write_text(fixture+accessors['abcdefg']+'\n'+declarations['mc68328_base_device']+'\n};\n'+''.join('class '+cls+' : public mc68328_base_device {public:\n'+(accessors['jkm']+'\n' if cls=='mc68328_device' else '')+declarations[cls]+'\n};\n' for cls in ['mc68328_device','mc68ez328_device'])+source+checks)
             subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror',str(cpp),'-o',str(exe)],check=True)
             subprocess.run([str(exe)],check=True)

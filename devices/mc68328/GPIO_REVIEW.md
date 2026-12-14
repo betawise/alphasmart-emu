@@ -62,16 +62,35 @@ IIIc status inputs. Treating their high value as an unconditional override of a
 local output-low changed sampled firmware traces; the final implementation
 retains local-low dominance and has explicit coverage for this case.
 
-The Port E accessor exposes the complete updated drive vector, so a board can
-sample simultaneous pin changes without sequential false I2C edges. The
-generic component test uses no AlphaSmart code and requires no private ROM.
+Whole-port callbacks deliver simultaneous pin changes without sequential
+false I2C edges. The generic component test uses no AlphaSmart code and
+requires no private ROM.
+
+### Whole-port and pin callbacks
+
+All implemented ports expose `out_port_a()`-style byte-wide callback binders
+alongside the existing `out_port_a<Line>()` pin binders. A–G are available on
+both devices; J/K/M belong to MC68328. This follows the byte-wide output
+callback pattern in MAME's MC68HC05 and MC6846 devices while preserving the
+DragonBall's existing pin bindings.
+
+The shared output helper sends one complete drive vector before the pin
+notifications for each DATA write or changed direction/selection register.
+An unchanged direction/selection write sends neither form. Released inputs
+and unselected pins are represented as high; the vector is not an external
+pin read and does not imply enabled pull-ups. A bus consumer must use the
+whole-port callback to interpret simultaneous signal changes atomically.
+Independent pin consumers retain the existing notification semantics.
+Port D still handles interrupt acknowledgement outside the helper.
 
 ## AlphaSmart motivation and separate integration
 
 The AS3000 firmware emulates open-drain I2C on PE1/PE2 by holding the data latch
 low and changing direction. The prior driver write tap handled only PEDIR.
-Normal GPIO callbacks now cover data and selection changes as well. The SCL
-input callback also reports the clock wire, not just VBUS/pull-up presence.
+A whole-port GPIO callback now covers data and selection changes as well,
+delivering SDA and SCL together without artificial intermediate I2C edges.
+The SCL input callback also reports the clock wire, not just VBUS/pull-up
+presence.
 These board changes remain on `alphasmart`, separate from the generic branch.
 The D11 controller test checks low and released SDA/SCL independently.
 
@@ -120,8 +139,11 @@ python3 -m unittest discover -s devices/mc68328 \
 
 The fixture compiles the actual handlers for A–G/J/K/M and tests preloaded output
 activation, direction and selection release, actual input/output levels,
-missing-callback fallback, input bias, and whole-port observations during a
-multi-pin change. It requires no type-query shim or AlphaSmart D11 dependency.
+missing-callback fallback and input bias. For every port it compiles both
+header callback overloads and checks exactly one whole-port notification for
+multi-pin DATA/direction/mux changes alongside the retained pin callbacks.
+It also checks unchanged-register suppression and EZ SCR whole-port updates.
+It requires no type-query shim or AlphaSmart D11 dependency.
 
 For real CPU devices, build a reduced Palm target from that same checkout:
 
@@ -234,5 +256,32 @@ Final results:
 The shared GPIO region is identical in both source checkouts; AlphaSmart board
 wiring remains separate. No GPIO processor-type checks were introduced. The
 unrelated existing timer check was preserved. Firmware-dependent replay is
-bounded coverage; stock PLS1000 boot and firmware boot of the callback-free
-skeleton drivers remain untested for lack of suitable local firmware.
+bounded coverage; firmware boot of the callback-free skeleton drivers remains
+untested for lack of suitable local firmware. Stock PLS1000 BIOS and Algebra
+cartridge/input coverage are documented in [STOCK_REPLAY.md](STOCK_REPLAY.md).
+
+## Whole-port callback validation, 2026-12-14
+
+- Both checkouts pass the production-handler test for A–G/J/K/M, compiling
+  both callback overloads and checking all eight levels, one vector per
+  update, retained pin notifications, release and unchanged-register behavior.
+  A negative control that emits a vector per pin is rejected.
+- The dedicated upstream target builds all five consumer drivers. Native
+  Palm III/IIIc/m100 register/board and stock m100 ID assertions pass on both
+  branches; the PLS1000 synthetic-ROM J/D probe passes upstream.
+- Against the immediately preceding binaries, both branches preserve all 27
+  Palm pixel checkpoints and sampled CPU/IRQ traces, plus all ten stock m100
+  setup/Date Book checkpoints and traces. The upstream target also preserves
+  both stock PLS1000 BIOS checkpoints and all nine Algebra Study checkpoints,
+  including CPU/IRQ samples and native input timing. These exact comparisons
+  preserve the previously reviewed screens; no new screen oracle was derived.
+  The existing integration Palm target omits PLS1000, so its PLS1000 probe is
+  not runnable; the dedicated upstream target provides that coverage.
+- Integration component tests, native AS3000 GPIO/I2C, SmallROM enumeration
+  and Manager handshake, main-ROM enumeration, and neotools installation,
+  exact flash persistence and fresh-SRAM launch pass. Concurrent integration
+  builds initially interfered with a shared archive; sequential rebuilds
+  pass. Socket-dependent tests pass with required loopback access.
+- Initialized top-level submodules and separately built the pinned toolchain.
+  Required `make clean`, `make all` and `make check-all` pass, including ten
+  Neo and seven AS3000 cases. Unrelated BetaWise edits remain untouched.

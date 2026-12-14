@@ -110,3 +110,11 @@ These native sequences are now saved in the reusable
 [stock replay runner](../STOCK_REPLAY.md), including a separate wake-failure
 probe and a hash-checked cartridge replay entry point. The generated review
 report preserves explicit expected screens without the unreliable OCR harness.
+
+
+The subsequent [Algebra cartridge test](../STOCK_REPLAY.md#algebra-cartridgeinput-test)
+now covers a verified software-list image, two Study answers with opposite
+feedback, page navigation, scoring and menu return on baseline/candidate.
+The legacy frame-based m100 hard-key/wake observations above have not been
+revalidated with RTC-spanning key holds, so they do not independently establish
+a hardware-driver defect.
