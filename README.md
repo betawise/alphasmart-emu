@@ -117,6 +117,7 @@ and `asma3k`. No separate checkout, executable name or `PATH` search is needed.
 | Suite | What it exercises |
 |---|---|
 | `devices/mc68328/test_mc68328_interrupts.py` | Compiles the production interrupt-update methods into a small CPU-line fixture; checks ISR/IPR visibility, repeated masking/unmasking, and shared interrupt levels. |
+| `devices/mc68328/test_mc68328_gpio.py` | Exercises production EZ328 E/F GPIO callbacks, SDA pin readback and unchanged legacy behavior; see [USB/GPIO review](devices/mc68328/GPIO_REVIEW.md). |
 | `tests/usb/pdiusbd11.cpp` | Includes the production D11 header and drives I2C pins, endpoint buffers/status, SETUP, interrupts, and reset. |
 | `tests/usb/test_usbip.py` | Imports the production Python bridge and checks USB/IP discovery/import, transfers, unlink, and cancellation synchronization through loopback sockets with a simulated firmware peer. |
 
