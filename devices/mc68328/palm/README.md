@@ -61,3 +61,52 @@ The sibling firmware-free fixture runs with:
 MAME_SOURCE_ROOT=/path/to/mame python3 -m unittest discover \
   -s devices/mc68328 -p test_mc68328_interrupts.py -v
 ```
+
+
+## Stock boot/input investigation, 2026-12-14
+
+Fresh stock Palm m100 3.5.1 machines were exercised through welcome, stylus
+calibration, preferences and setup completion. Native stylus input reached the
+application launcher, opened Date Book, and invoked its Details dialog. These
+were observed screens, not merely matching blank frames or successful process
+exits. Matching upstream-baseline and GPIO-patched runs reached the same
+application/dialog screens. No guest registers, firmware or RAM were patched.
+
+The reproducible native input sequence uses screen frames: tap (80,80) at
+350 and 450; calibration targets (10,10) at 550, (150,150) at 650 and (80,60)
+at 750; Next (64,153) at 850; Done (128,153) at 950; Date Book (24,65) at 1500;
+Details (95,153) at 1700. Hold each pen press for ten frames, then release.
+Capture setup completion at 900, launcher at 1400, Date Book at 1600 and its
+dialog at 1800. Use the ROM identities above, disposable RAM/configuration,
+`-noreadconfig`, and a reduced Palm build. These fixed-ROM procedures are
+manual observations, not a new automated acceptance suite.
+
+The physical Date Book button did not open its application in the baseline
+probe. Power-off followed by another Power press left a blank display in both
+matching baseline and patched runs. Full hardware-key and sleep/wake operation
+is therefore not established; do not describe the m100 as fully functional.
+An attempted live local-OCR automation encountered host timeouts, recognition
+errors and an interrupted emulator run; it was not accepted as passing test
+coverage and was not retained as a regression test.
+
+The PLS1000 BIOS was found at
+[Planet Emulation](https://www.planetemu.net/en/rom/mame-roms-merged/pls1000).
+`at27c512r.u2` is 65,536 bytes with SHA-1
+`7118108bd491434934910df072842d46a9ea6223`, matching MAME's driver. It is an
+ignored local input under `roms/pls1000/`, not redistributed here.
+
+Stock PLS1000 boots to the Brainchild title and “then insert a cartridge”
+prompt. A longer run was necessary: early 600-frame captures were black;
+1800-frame captures showed the prompt in both builds and were pixel-identical.
+The BIOS reached its cartridge-wait STOP loop at PC 0x4064 with LCD enabled.
+No cartridge was supplied, so this proves the cartridge-free BIOS startup,
+not cartridge/application operation. Run a reduced target containing
+`src/mame/brainchild/pls1000.cpp`, fresh disposable NVRAM, `-noreadconfig`,
+and capture after 1800 frames. The existing synthetic-ROM GPIO test remains
+separate from this stock-BIOS observation.
+
+
+These native sequences are now saved in the reusable
+[stock replay runner](../STOCK_REPLAY.md), including a separate wake-failure
+probe and a hash-checked cartridge replay entry point. The generated review
+report preserves explicit expected screens without the unreliable OCR harness.

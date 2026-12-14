@@ -112,6 +112,15 @@ make -C "$MAME_SOURCE_ROOT" -j2 SUBTARGET=mame \
 The emulator runners use the sibling `mame/mame` directly for both `asneo`
 and `asma3k`. No separate checkout, executable name or `PATH` search is needed.
 
+## Shared DragonBall compatibility
+
+Changes to the MC68328/EZ328 device also affect Palm and Brainchild systems.
+Run the [stock-firmware replays](devices/mc68328/STOCK_REPLAY.md) alongside
+component/native-register tests and AlphaSmart acceptance. The replays keep
+ROMs private, use disposable machines, and distinguish completed captures
+from reviewed UI behavior. Known hard-key/wake limitations and cartridge
+coverage are recorded explicitly.
+
 ## Firmware-free tests
 
 | Suite | What it exercises |
