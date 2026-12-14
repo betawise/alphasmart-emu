@@ -24,6 +24,8 @@ struct bus {
 };
 int main() {
     bus b;
+    b.lines(false,false);assert(!b.chip.scl_r() && !b.chip.sda_r());
+    b.lines(true,true);assert(b.chip.scl_r() && b.chip.sda_r());
     b.command(0xd1);b.data(0x80);assert(b.chip.address==0x80);
     b.command(0xf3);b.start();assert(b.write(0x34));assert(b.write(0x91));assert(b.write(3));b.stop();
     assert(b.chip.mode==0x91 && b.chip.clock==3);
