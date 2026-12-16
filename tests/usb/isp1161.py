@@ -2,8 +2,7 @@
 """Run with python3 tests/usb/isp1161.py PATH_TO_2005_SMALLROM ROMPATH.
 
 Pass --mixed to exercise the 2 MiB asneo1 with System 3.15 installed.
-ROMPATH must contain the normal asneo set. Only the disposable flashnv
-gets the older SmallROM. The main system is never entered.
+ROMPATH must contain the normal asneo set. The mixed case boots the factory ROM set. The main system is never entered.
 """
 import hashlib
 import json
@@ -100,8 +99,16 @@ def run(folder, small, roms, mixed):
         image[0x6000:0x6400] = system[0x60000:0x60400]
         image[0x1ffc00:] = system[0x60400:]
     flash = folder / "nvram" / machine / "flashnv"
-    flash.parent.mkdir(parents=True)
-    flash.write_bytes(image)
+    if mixed:
+        # Leave NVRAM absent to exercise the default asneo1 seed.
+        early = folder / "roms/asneo1"
+        early.mkdir(parents=True)
+        (early / "smallos3kneorom-2005.os3kos").write_bytes(small)
+        (early / "os3kneorom.os3kos").write_bytes(system)
+        roms = folder / "roms"
+    else:
+        flash.parent.mkdir(parents=True)
+        flash.write_bytes(image)
     plugin = folder / "plugins/isp1161"
     plugin.mkdir(parents=True)
     (plugin / "init.lua").write_bytes(Path(__file__).with_suffix(".lua").read_bytes())
