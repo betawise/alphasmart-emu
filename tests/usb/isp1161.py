@@ -3,7 +3,8 @@
 """Run with python3 tests/usb/isp1161.py PATH_TO_2005_SMALLROM ROMPATH.
 
 Pass --mixed to exercise the 2 MiB asneo1 with System 3.15 installed.
-ROMPATH must contain the normal asneo set. The mixed case boots the factory ROM set. The main system is never entered.
+ROMPATH must contain the unpacked asneo set. The default run also checks
+both boards with swapped SmallROMs. Neither updater test enters the main OS.
 """
 import hashlib
 import json
@@ -90,26 +91,54 @@ def exchange(link):
     stream.close()
 
 
+NEO1_SIZE = 0x200000
+NEO2_SIZE = 0x400000
+
+
+def command(machine, roms):
+    return [str(ROOT / "mame"), machine, "-noreadconfig", "-rompath", str(roms),
+            "-video", "none", "-sound", "none", "-nothrottle", "-skip_gameinfo"]
+
+
+def saved_flash(folder, machine, image):
+    flash = folder / "nvram" / machine / "flashnv"
+    flash.parent.mkdir(parents=True)
+    flash.write_bytes(image)
+    return flash
+
+
+def check_controller(folder, machine, roms, image):
+    flash = saved_flash(folder, machine, image)
+    script = Path(__file__).with_name("neo-controller.lua").resolve()
+    cmd = command(machine, roms) + [
+        "-autoboot_delay", "0", "-autoboot_script", str(script), "-seconds_to_run", "3"]
+    subprocess.run(cmd, cwd=folder, env=dict(os.environ, SDL_VIDEODRIVER="dummy"),
+                   timeout=15, check=True)
+    assert (folder / "controller-ok").is_file(), machine
+    assert flash.read_bytes() == image, machine
+
+
 def run(folder, small, roms, mixed):
-    machine = "asneo1" if mixed else "asneo"
-    image = bytearray(small.ljust(0x200000 if mixed else 0x400000, b"\xff"))
+    machine = "asneo1"
+    image = bytearray(small.ljust(NEO1_SIZE, b"\xff"))
+    early = folder / "roms/asneo1"
+    early.mkdir(parents=True)
+    (early / "smallos3kneorom-2005.os3kos").write_bytes(small)
+    system = (roms / "asneo/os3kneorom.os3kos").read_bytes()
+    (early / "os3kneorom.os3kos").write_bytes(system)
     if mixed:
-        system = (roms / "asneo/os3kneorom.os3kos").read_bytes()
         assert hashlib.sha256(system).hexdigest() == "32fe55bb50c1b58326bd303f14973b8402ddf8bf6662b210e4d5e9f931c7e6c0"
         image[0x10000:0x70000] = system[:0x60000]
         image[0x6000:0x6400] = system[0x60000:0x60400]
         image[0x1ffc00:] = system[0x60400:]
-    flash = folder / "nvram" / machine / "flashnv"
-    if mixed:
         # Leave NVRAM absent to exercise the default asneo1 seed.
-        early = folder / "roms/asneo1"
-        early.mkdir(parents=True)
-        (early / "smallos3kneorom-2005.os3kos").write_bytes(small)
-        (early / "os3kneorom.os3kos").write_bytes(system)
-        roms = folder / "roms"
+        flash = folder / "nvram" / machine / "flashnv"
     else:
-        flash.parent.mkdir(parents=True)
-        flash.write_bytes(image)
+        late = (roms / "asneo/smallos3kneorom.os3kos").read_bytes()
+        check_controller(folder / "neo1", "asneo1", folder / "roms",
+                         late.ljust(NEO1_SIZE, b"\xff"))
+        check_controller(folder / "neo2", "asneo", roms, small.ljust(NEO2_SIZE, b"\xff"))
+        flash = saved_flash(folder, machine, image)
     plugin = folder / "plugins/isp1161"
     plugin.mkdir(parents=True)
     (plugin / "init.lua").write_bytes(Path(__file__).with_suffix(".lua").read_bytes())
@@ -121,10 +150,9 @@ def run(folder, small, roms, mixed):
         server.listen(1)
         server.settimeout(10)
         (folder / "link.usb").write_text(f"socket.127.0.0.1:{server.getsockname()[1]}")
-        cmd = [str(ROOT / "mame"), machine, "-noreadconfig", "-rompath", str(roms),
-               "-video", "none", "-sound", "none", "-nothrottle", "-skip_gameinfo",
-               "-plugins", "-plugin", "isp1161", "-pluginspath", f"plugins;{ROOT / 'plugins'}",
-               "-usbc", "link.usb", "-seconds_to_run", "600"]
+        cmd = command(machine, folder / "roms") + [
+            "-plugins", "-plugin", "isp1161", "-pluginspath", f"plugins;{ROOT / 'plugins'}",
+            "-usbc", "link.usb", "-seconds_to_run", "600"]
         with subprocess.Popen(cmd, cwd=folder, env=dict(os.environ, SDL_VIDEODRIVER="dummy")) as proc:
             try:
                 with server.accept()[0] as link:
