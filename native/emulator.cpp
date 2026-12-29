@@ -58,7 +58,7 @@ uint64_t Emulator::Ticks() const { return state->cpu.board.ticks; }
 
 void Emulator::Run(unsigned ticks) {
     auto end = Ticks() + ticks;
-    while(Ticks() < end) state->cpu.Step();
+    state->cpu.RunUntil(end);
 }
 
 void Emulator::Key(unsigned usage, bool down) { state->cpu.board.Key(usage, down); }

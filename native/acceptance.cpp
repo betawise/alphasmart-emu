@@ -132,11 +132,28 @@ void Benchmark(Model model, const std::filesystem::path& folder,
     std::cout << "Verified 30 keystrokes\n";
 }
 
-void Exercise(Model model, const std::filesystem::path& folder, unsigned port, bool reopen, bool install, bool fixture) {
+void Exercise(Model model, const std::filesystem::path& folder, unsigned port, bool reopen, bool install,
+              bool fixture, bool bootFrames = false) {
     auto media = ReadMedia(model, folder);
     Emulator device(media);
     bool neo = model == Model::Neo;
     size_t document = neo ? 0x1529c : 0x4758;
+    auto capture = [&](Emulator& current) {
+        if(!bootFrames) return;
+        // A prefix match can occur while the firmware is still painting.
+        // Require three complete, unchanged frames before comparison.
+        auto pixels = current.Frame();
+        unsigned same = 1;
+        auto limit = current.Ticks() + 32768;
+        while(same < 3) {
+            Require(current.Ticks() < limit, "unstable display");
+            current.Run(256);
+            auto next = current.Frame();
+            same = next == pixels ? same + 1 : 1;
+            pixels.swap(next);
+        }
+        std::cout.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+    };
     auto cursor = [&](int x, int y, int mode) {
         auto ram = device.Ram();
         return ram[0x5c72]==0 && ram[0x5c73]==x && ram[0x5c74]==0 &&
@@ -145,21 +162,26 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
     Until(device, "battery question", [&] {
         return neo ? cursor(138,48,12) : Glyphs(device, media, "(Y for ", 3);
     });
+    capture(device);
     Tap(device, 28);
     Until(device, "restart question", [&] {
         return neo ? cursor(210,48,12) : Glyphs(device, media, "Press the enter ke", 3);
     });
+    capture(device);
     Tap(device, 40);
     if(!neo) Until(device, "AlphaWord splash", [&] { return Glyphs(device, media, "Al"); });
+    capture(device);
     Until(device, "blank editor", [&] {
         if(neo) return cursor(0,0,15);
         auto frame = device.Frame();
         return device.Ram()[document]==0xa7 && std::count(frame.begin(), frame.end(), 1)==40;
     });
+    capture(device);
     Tap(device, 4);
     Until(device, "first letter", [&] {
         return device.Ram()[document]=='a' && (!neo || cursor(6,0,15)) && Glyphs(device, media, "a");
     });
+    capture(device);
     auto saved = device.Save();
     Emulator restored(media, saved);
     saved.back() ^= 1;
@@ -170,11 +192,16 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
     Until(restored, "reopened document", [&] {
         return restored.Ram()[document]=='a' && Glyphs(restored, media, "a");
     });
+    capture(restored);
     Tap(restored, 5);
     Until(restored, "continued typing", [&] {
         auto ram = restored.Ram();
         return ram[document]=='a' && ram[document+1]=='b' && Glyphs(restored, media, "ab");
     });
+    if(bootFrames) {
+        capture(restored);
+        return;
+    }
     auto calculator = folder / "calculator.os3kapp";
     if(fixture) {
         // The replay and benchmark runners use a fresh temporary directory.
@@ -299,10 +326,15 @@ int main(int argc, char** argv) try {
     bool calculator = argc == 5 && std::string_view(argv[3]) == "--calculator";
     bool benchmark = argc == 5 && std::string_view(argv[3]) == "--benchmark";
     Require(argc==3 || argc==4 || install || reopen || calculator || benchmark,
-            "usage: acceptance neo|as3000 DIR [--mame-fixture | PORT [--reopen|--install-calculator] | --calculator SESSION | --benchmark SESSION]");
+            "usage: acceptance neo|as3000 DIR [--boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | --calculator SESSION | --benchmark SESSION]");
     std::string_view model(argv[1]);
     Require(model=="neo" || model=="as3000", "unknown model");
     auto device = model=="neo" ? Model::Neo : Model::AS3000;
+    if(argc == 4 && std::string_view(argv[3]) == "--boot-frames") {
+        Require(device == Model::AS3000, "boot frames require AS3000");
+        Exercise(device, argv[2], 0, false, false, false, true);
+        return 0;
+    }
     if(argc == 4 && std::string_view(argv[3]) == "--mame-fixture") {
         Exercise(device, argv[2], 0, false, false, true);
         return 0;

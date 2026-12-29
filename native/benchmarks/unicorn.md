@@ -2,7 +2,8 @@
 
 Keep the current Moira runner for the single smoke test. Unicorn 2.1.4
 benefits from reusing translated code across many calls. The current
-suite invokes the function once. No Unicorn board was built.
+suite invokes the function once. The later [AS3000 board experiment](#as3000-board-prototype)
+measures longer firmware runs with peripheral emulation.
 
 ## Runtime and arithmetic checks
 
@@ -114,3 +115,104 @@ MMIO for device pages. It would need to handle RAM code, flash command
 modes, executable page invalidation, interrupt deadlines, timers and STOP.
 The flat split policy cannot simply be copied onto a board. The memory
 figures alone cannot predict full-system speed.
+
+## AS3000 board prototype
+
+The optional [Unicorn backend](../unicorn.cpp) runs the original AS3000
+System 3.01 and AlphaWord Plus with the same board, display, media,
+keyboard, battery-backed session and Manager code as Moira. This is a
+headless experiment. Neo, the desktop and Lua remain on Moira.
+[Unicorn 2.1.4](https://github.com/unicorn-engine/unicorn/tree/2.1.4)
+is a separate GPLv2 dependency. No third-party binaries are included.
+
+From the native directory on Linux, set `moira` to the [pinned core](../README.md),
+`as3000` to the private ROM directory with the usual font and Calculator
+inputs and `wheel` to the installed unicorn package directory containing
+`include/` and `lib/`. The commands below assume a virtual environment with the Python wheel installed.
+
+```sh
+wheel=$(python3 -c 'import unicorn, pathlib; print(pathlib.Path(unicorn.__file__).parent)')
+cmake -S . -B "$build" -DMOIRA_SOURCE="$moira" -DUNICORN_ROOT="$wheel" \
+  -DALPHA_DESKTOP=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
+cmake --build "$build" -j1
+ctest --test-dir "$build" --output-on-failure
+"$build/acceptance-unicorn" as3000 "$as3000"
+python3 -B compare-unicorn.py "$build" "$as3000" --trials 12
+```
+
+### How scheduling works
+
+The adapter maps RAM directly. An identity translation for flash instruction
+fetches keeps code in the array. Data accesses use a separate physical MMIO
+mapping so firmware can issue flash commands while executing in RAM.
+The keyboard matrix and DragonBall registers use native MMIO callbacks.
+Line-A and TRAP exceptions stack a six-byte frame. RTE restores it. A
+private MOVE from SR samples lazy flags because the [2.1.4 register reader](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/target/m68k/unicorn.c#L73-L77)
+sets the condition-code operation before evaluating the flags.
+
+`UNICORN_BATCH` sets a threshold in estimated CPU clocks. The default of
+128 corresponds to 8 microseconds at 16 MHz. Unicorn supplies translated
+block lengths without 68000 clocks. This prototype charges six clocks
+per fetched word plus four per block. A setting of 1 polls at each block.
+The special value 0 enables an instruction hook, charging 12 clocks and
+polling per opcode instead. All modes deliver interrupts only at block
+boundaries. Block and exception boundaries can overshoot a threshold.
+Pending time is flushed on exit. STOP advances via the board's idle
+scheduler until an unmasked interrupt or the host deadline.
+
+Set `UNICORN_STATS=1` to print counts at teardown. Polls count active
+scheduler checks. Starts count firmware execution entries, excluding
+the SR helper. The instruction mode changes both hook frequency and
+clock estimation. Its comparison measures the overall scheduling strategy.
+The block-only sweep better isolates the cost of checking peripherals.
+
+### Validation and timing
+
+[The comparator](../compare-unicorn.py) uses disposable sessions. It
+compares all 240 × 36 pixels at the battery and restart prompts, splash,
+blank editor, first letter, resumed document and second letter. Each of
+these screens must settle over three equal samples. It also compares
+31 frames while typing into the same saved editor and separately checks
+all 30 keypresses in document RAM. Five scheduling modes matched all 38
+frames. The [firmware-free test](../cpu-test.cpp) checks timer wake,
+interrupt masking, status restoration, TRAP and RTE.
+
+The standalone acceptance run also passed Calculator installation,
+cancellation, restart, arithmetic and return to AlphaWord. Independently
+generated Moira and Unicorn sessions had identical flash. RAM differed by
+3 bytes before installation, 5 after installation and 4 after returning
+to the editor. The causes are unverified. Display parity does not establish
+equivalent timing or identical machine state.
+
+Median whole-process wall milliseconds from 12 interleaved trials per
+setting on the development i3-1005G1, GCC 12.2 at -O2. Boot includes
+prompt handling, typing, restart, reopening and frame output. Editor
+includes startup and 30 guest seconds. Counts come from a separate
+editor replay with statistics enabled.
+
+| Core and schedule | Boot and reopen | Editor | Active polls | Interrupts |
+| --- | ---: | ---: | ---: | ---: |
+| Moira | 279.26 | 142.07 | — | 309 |
+| Unicorn per instruction | 226.67 | 128.26 | 4,040,403 | 299 |
+| Unicorn per block | 134.29 | 80.44 | 1,283,135 | 313 |
+| Unicorn 128 | 121.55 | 68.15 | 302,604 | 313 |
+| Unicorn 512 | 115.68 | 65.94 | 86,726 | 313 |
+| Unicorn 4096 | 113.22 | 76.96 | 11,769 | 315 |
+
+At 128 the editor took 47% less time than instruction polling and 15%
+less than checking every block. Moving to 512 saved only another 3%.
+At 4096 the guest executed more blocks and the editor slowed down.
+Keep 128 for the prototype.
+
+In a disposable Moira build, counting calls to `Machine::readIrqVector`
+and sampling `board.ticks` at the first stopped idle skip gave 309
+interrupts and tick 71,291. Unicorn at 128 delivered 313 interrupts
+and first stopped at tick 71,385 (2.9 ms later). Its estimated active
+cycle total was 45.90 million versus 47.18 million reported by Moira.
+
+This model handles the tested firmware paths. It estimates elapsed time,
+can defer MMIO side effects relative to timer advancement and does not
+implement the full 68000 exception set. Modified RAM code and reprogrammed
+flash have limited cache-invalidation coverage. Keep timing-sensitive
+tests on Moira. No hardware, external USB/IP or Neo results are implied.

@@ -301,6 +301,13 @@ including CLI verification after restarting the desktop and reconnecting
 from a fresh Linux guest. Removal, upgrades, full flash and OS replacement
 were outside this test.
 
+### Experimental AS3000 Unicorn comparison
+
+The [Unicorn board prototype](benchmarks/unicorn.md#as3000-board-prototype)
+runs the AS3000 firmware headlessly, with optional interrupt batching.
+The desktop and normal test runners still use Moira. Unicorn is a separate
+GPLv2 dependency for the experimental executables only.
+
 ### Experimental Musashi comparison
 
 Moira remains the desktop, Lua and Python CPU. For a headless comparison

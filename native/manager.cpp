@@ -22,7 +22,7 @@ class Manager {
 
     void Run(unsigned ticks) {
         auto end = board.ticks + ticks;
-        while(board.ticks < end) cpu.Step();
+        cpu.RunUntil(end);
     }
 
     void Wait(const char* event, auto ready) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Run the same unmodified instruction stream on each backend.
+// CPU regressions and a shared physical display replay.
 #include "machine.h"
 #include "emulator.h"
 #include "files.h"
@@ -19,6 +19,51 @@ void Require(bool success, const char* message) {
     if(!success) throw std::runtime_error(message);
 }
 
+#ifdef ALPHA_UNICORN
+void CheckInterrupt() {
+    auto cpu = std::make_unique<Machine>();
+    auto& board = cpu->board;
+    board.classic = true;
+    board.ram.resize(0x40000);
+    board.flash.resize(0x100000);
+    cpu->Store<true>(0, 3);
+    cpu->Store<true>(2, 0xfff0);
+    cpu->Store<true>(6, 0x1000);
+    cpu->Store<true>(0x46 * 4 + 2, 0x2000);
+    cpu->Store<true>(32 * 4 + 2, 0x2200);
+    auto put = [&](u32 address, std::initializer_list<u16> code) {
+        for(auto word : code) {
+            cpu->Store<true>(address, word);
+            address += 2;
+        }
+    };
+    put(0x1000, {
+        0x4e72, 0x2015,         // STOP with X, Z and C set
+        0x40f8, 0x0800,         // MOVE.W SR,$800 after RTE
+        0x4e40,                 // TRAP #0
+        0x11fc, 0x0042, 0x0803, // MOVE.B #$42,$803
+        0x4e72, 0x2700
+    });
+    put(0x2000, {
+        0x31fc, 0xffff, 0xf306, // Mask further interrupts
+        0x4e73                  // RTE
+    });
+    put(0x2200, {0x11fc, 0x0035, 0x0802, 0x4e73});
+    cpu->Start();
+    cpu->RunUntil(10);
+    Require(cpu->isStopped() && !be32(board.ram.data() + 0x800), "initial STOP");
+    board.vz.write_word(0xf300, 0x4000, 0xffff);
+    board.vz.write_word(0xf306, 0xfffd, 0xffff);
+    auto& timer = board.vz.timer_state(0);
+    timer.ctl = 0x19;
+    timer.cmp = 15;
+    cpu->RunUntil(24);
+    Require(cpu->isStopped() && !be32(board.ram.data() + 0x800), "early timer wake");
+    cpu->RunUntil(64);
+    Require(cpu->isStopped() && be32(board.ram.data() + 0x800) == 0x20153542,
+            "timer wake, SR restoration or TRAP return");
+}
+#else
 void Prepare(Machine& cpu, unsigned count) {
     // Read the odd flash lane, exercise two high addresses, then compute
     // a rolling checksum. An incorrect comparison spins until the deadline.
@@ -82,6 +127,8 @@ void Check(Machine& cpu, unsigned count) {
     std::cout << count << " iterations, " << board.ticks << " ticks\n";
 }
 
+#endif
+
 // Stream physical pixels to the local comparator, never to a saved session.
 void Frames(Model model, const char* folder, const char* session) {
     Emulator cpu(ReadMedia(model, folder), ReadFile(session));
@@ -107,6 +154,10 @@ int main(int argc, char** argv) try {
         Frames(model == "neo" ? Model::Neo : Model::AS3000, argv[2], argv[3]);
         return 0;
     }
+#ifdef ALPHA_UNICORN
+    Require(argc == 1, "expected no arguments or as3000 FOLDER SESSION");
+    CheckInterrupt();
+#else
     Require(argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--loop"),
             "expected --loop or MODEL FOLDER SESSION");
     unsigned count = argc == 1 ? 127 : 4000000;
@@ -118,6 +169,7 @@ int main(int argc, char** argv) try {
     for(int i = 0; i < 16; ++i) second->Step();
     Check(*first, count);
     Check(*second, 32);
+#endif
     return 0;
 } catch(const std::exception& error) {
     std::cerr << error.what() << '\n';
