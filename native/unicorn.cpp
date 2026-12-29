@@ -91,6 +91,29 @@ struct Machine::Engine {
         }
     };
     std::deque<Hook> ranges;
+    struct Execution {
+        Engine* engine;
+        u32 pc;
+        std::function<void()> callback;
+
+        static void Hit(uc_engine*, uint64_t, unsigned, void* data) {
+            auto& hook = *static_cast<Execution*>(data);
+            auto& engine = *hook.engine;
+            auto& probe = *engine.probe;
+            if(probe.callbackError) return;
+            engine.executing = hook.pc;
+            probe.inTap = true;
+            probe.writeTap = false;
+            try {
+                hook.callback();
+            } catch(...) {
+                probe.callbackError = std::current_exception();
+            }
+            probe.inTap = false;
+            engine.executing.reset();
+        }
+    };
+    std::deque<Execution> executions;
     u32 changedFirst = UINT32_MAX, changedEnd = 0;
     std::optional<u32> executing;
     std::vector<uint64_t> breaks;
@@ -139,8 +162,16 @@ struct Machine::Engine {
         // TCG reports the write before committing a predecrement to A7.
         // Include the destination of the push in the stack high-water mark.
         auto& p = *self.probe;
-        if(type == UC_MEM_WRITE && p.stack && address >= p.stack->first && address <= p.stack->last)
-            p.lowestSP = std::min(p.lowestSP, u32(address));
+        if(type == UC_MEM_WRITE) {
+            if(p.stack && address >= p.stack->first && address <= p.stack->last)
+                p.lowestSP = std::min(p.lowestSP, u32(address));
+            // Stack-only writes need no bus splitting or Lua dispatch.
+            if(!p.watched[true][address >> 8] && !p.watched[true][(address + size - 1) >> 8]) {
+                if(p.stack && address <= p.stack->last && address + size > p.stack->first)
+                    p.lowestSP = std::min(p.lowestSP, p.getSP());
+                return;
+            }
+        }
         self.Observe(type == UC_MEM_WRITE, address, size, value);
     }
 
@@ -471,6 +502,8 @@ void Instrumented::Start() {
     if(previous) {
         for(const auto& hook : previous->ranges)
             engine->AddProbe(hook.write, hook.first, hook.last);
+        for(auto& hook : previous->executions)
+            OnExecute(hook.pc, std::move(hook.callback));
     }
 }
 
@@ -485,6 +518,16 @@ u32 Instrumented::getSP() const { return engine->Get(UC_M68K_REG_A7); }
 
 void Instrumented::AddProbe(bool write, u32 first, u32 last) {
     engine->AddProbe(write, first, last);
+}
+
+// UC_HOOK_CODE instruments only the translated instruction. A memory
+// hook, even one that never fires, also slows unrelated RAM operations.
+void Instrumented::OnExecute(u32 pc, std::function<void()> callback) {
+    auto& entry = engine->executions.emplace_back(engine.get(), pc, std::move(callback));
+    uc_hook hook;
+    Check(uc_hook_add(engine->cpu, &hook, UC_HOOK_CODE,
+                      reinterpret_cast<void*>(Engine::Execution::Hit), &entry, pc, pc));
+    engine->Change(pc, 2);
 }
 
 void Instrumented::Invalidate(u32 address, int width) {

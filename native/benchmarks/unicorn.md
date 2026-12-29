@@ -398,3 +398,44 @@ The final Moira `alpha-lua` matched the pre-change 9405247 executable
 byte for byte with the same build path, sources for dependencies and flags.
 The Lua runner keeps the original Moira startup sequence to avoid even
 changing cold code layout. No runtime CPU selection was added.
+
+### Lua probe and display costs
+
+On the same host, a sampling run of the no-provider FlashCards scenario
+showed time in Unicorn memory helpers and PC restoration. The original
+runner reported roughly 13 million stack write callbacks against only
+1,482 instruction callbacks. In a synthetic loop, even a read hook on an
+unrelated flash word raised CPU time from 27–28 ms to 123 ms. The
+execution-only hook took 29 ms for the same 1,184,330 iterations.
+Repeat with `MOVE.L (A0),D1`, `ADDQ.L #1,D1`,
+`MOVE.L D1,(A0)`, `BRA.S` back to the load, A0 in RAM and a tap on an
+unread flash word. These timings are specific to Unicorn 2.1.4 on x86-64.
+
+Use `board.on_execute(pc, callback)` for session-long opcode observers.
+Unicorn installs a code hook alone. A general read tap also observes data
+reads and requires synchronization of the PC in device callbacks.
+BetaWise's `onExecute` retains the read-tap fallback on Moira and MAME.
+Stack-only writes skip general bus dispatch while still checking both
+A7 and predecrement destinations. Omitting stack monitoring altogether
+underreported the peak by 3,420 bytes in the diagnostic run.
+
+The comparison rotated the previous Unicorn, optimized Unicorn and Moira
+runners across the five FlashCards configurations, using fresh sessions
+from one fixture build. Runner CPU totals were 30.18, 26.76 and 27.85 s
+respectively. The two Unicorn runs matched all guest redraw timings as
+well as the output files and stack peaks. The small difference between
+the updated runners is within the variation seen under host load.
+
+The archive UI has a separate cost. In a Neo compact replay, about 35%
+of CPU samples were in Lua bytecode execution and 17% in short-string
+lookup. The test expanded 16,896 pixels every frame. Reusing the bitmap
+when the full two-controller RAM and flag signature repeats preserves
+the frame count and pixel predicates. AS3000 uses character DDRAM and
+does not use this cache. The USB applet scenarios use neither this pixel
+loop nor the FlashCards stack and code probes.
+
+In the Neo compact replay the uncached test took 11.46–14.27 CPU seconds
+and the cached version took 4.23. Both executed 27,245,658 blocks and
+delivered 67 interrupts. The cache key must come from the same
+`NeoLCD.refresh()` that populated the pixel reader. Taking a second
+sample in the predicate changed the keypress frame during testing.

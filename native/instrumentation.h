@@ -2,6 +2,7 @@
 #pragma once
 #include "machine.h"
 #include <exception>
+#include <functional>
 #include <optional>
 #include <utility>
 #include <string_view>
@@ -42,6 +43,7 @@ struct Instrumented : Machine {
     void Restart() { Start(); }
     u32 ProgramCounter() const;
     u32 getSP() const;
+    void OnExecute(u32 pc, std::function<void()> callback);
     void AddProbe(bool write, u32 first, u32 last);
     void Invalidate(u32 address, int width);
     void Resume(u32 pc);

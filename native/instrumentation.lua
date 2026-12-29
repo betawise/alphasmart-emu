@@ -44,4 +44,16 @@ assert(board.register("SR") == 0x2015 and board.register("D0") == 0x12345678, "S
 program(0x610e, 0x31fc, 0x7002, 0x1010, 0x6106, 0x60fe, 0x4e71, 0x4e71, 0x7001, 0x4e75)
 board.run(160)
 assert(board.register("D0") == 2, "guest replacement of translated RAM code")
+if board.on_execute then
+    -- MOVE.W $1004.W,D0 reads the opcode as data before it executes.
+    local calls = 0
+    board.on_execute(0x1004, function()
+        assert(board.register("CURPC") == 0x1004)
+        assert(board.register("D0") & 0xffff == 0x7209)
+        calls = calls + 1
+    end)
+    program(0x3038, 0x1004, 0x7209, 0x60fe)
+    board.run(180)
+    assert(calls == 1 and board.register("D1") == 9, "execution-only callback")
+end
 print("Lua instrumentation passed")
