@@ -296,6 +296,82 @@ including CLI verification after restarting the desktop and reconnecting
 from a fresh Linux guest. Removal, upgrades, full flash and OS replacement
 were outside this test.
 
+### Experimental Musashi comparison
+
+Moira remains the desktop, Lua and Python CPU. For a headless comparison
+use a clean, unpacked [Musashi 313ebf1](https://github.com/kstenerud/Musashi/tree/313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd)
+alongside the pinned Moira tree. Supply both source directories locally.
+Musashi and its bundled SoftFloat 2b have separate notices and terms in
+`readme.txt` and `softfloat/softfloat.c`. The comparison build uses them
+from the supplied tree. The default build has no Musashi dependency.
+
+From this directory on Linux, set `MOIRA_SOURCE`, `MUSASHI_SOURCE`,
+`neo` and `classic` to absolute paths. Both firmware folders need Calculator
+as well as AlphaWord. Set `TMPDIR` to disk-backed scratch.
+
+```sh
+cmake -S . -B build/comparison -DALPHA_DESKTOP=OFF \
+  -DMOIRA_SOURCE="$MOIRA_SOURCE" -DMUSASHI_SOURCE="$MUSASHI_SOURCE" \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
+cmake --build build/comparison -j1
+ctest --test-dir build/comparison --output-on-failure
+python3 -B compare-cpus.py build/comparison "$neo" "$classic" --trials 12
+```
+
+The two executables compile the same [bus and scheduler](machine.h).
+The [Musashi adapter](musashi.cpp) switches process-global contexts at
+instruction boundaries on one thread. It uses the 68000 ISA, a 32-bit
+address mask, prefetch, address errors, trace and vectored interrupts.
+A one-cycle execution budget lets Musashi finish the current instruction.
+Interrupt entry may also execute the first handler instruction before
+peripherals advance. STOP uses the shared board deadline when no IRQ is
+asserted. The prototype has no debugger, script bindings or external TCP
+transport. Its Manager tests use the board's in-process USB host.
+
+The [comparison](compare-cpus.py) boots disposable devices, types and
+reopens a document, installs Calculator and verifies its calculation
+after restart. It compares complete flash at all three checkpoints and
+RAM before installation and after reboot. It reports intermediate RAM
+differences separately. Both runners then use the same AlphaWord session
+for 31 full-frame comparisons and a timed 30-second typing workload.
+The [instruction test](cpu-test.cpp) exercises two interleaved machines,
+high addresses, byte lanes, arithmetic and vectored timer wake-up.
+Its longer loop includes board scheduling. Timings are whole-process
+medians in rotating order. Pass `--baseline PATH` to include a pre-change
+`acceptance` binary in the typing runs.
+
+#### Comparison on the development host
+
+Both cores were built at `-O2` on Debian. These are medians of alternating
+whole-process runs, in seconds. The fresh test runs each acceptance binary
+with just the required firmware and LCD font in its input folder, omitting
+Calculator. It answers recovery prompts, types A, saves, restarts and
+types B. The typing test includes booting a saved editor and idle time.
+The loop runs four million iterations of rotate, add, decrement and branch.
+
+| Workload | Trials per CPU | Moira wall | Musashi wall | Moira CPU | Musashi CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Neo 2 fresh and resume | 6 | 1.189 | 1.483 | 1.034 | 1.305 |
+| AS3000 fresh and resume | 6 | 0.294 | 0.345 | 0.294 | 0.344 |
+| Neo 2 typing | 16 | 0.392 | 0.472 | 0.392 | 0.472 |
+| AS3000 typing | 16 | 0.140 | 0.156 | 0.140 | 0.156 |
+| Arithmetic loop | 16 | 0.303 | 0.457 | 0.301 | 0.452 |
+
+All 62 sampled frames matched. Flash matched throughout. RAM matched
+before installation and after restart. Immediately after installation
+only Neo byte 0x5d05 and AS3000 bytes 0x435d, 0x43b5 and 0x43d7 differed.
+Their cause remains unverified. The check reports these offsets and fails
+on differences outside them. A separate instruction trace measured
+14/8/8/10 cycles on Moira and 14/6/8/10 on Musashi for the taken loop.
+The second instruction is `ADD.L D1,D0`. Both computed the same checksum.
+This comparison does not establish hardware timing accuracy.
+
+The Moira acceptance executable matched the one built from 4cf7996
+byte for byte with the same toolchain, flags and build directory.
+Host load varied, so small timing differences between identical binaries
+should be treated as noise.
+
 ### Headless speed comparison
 
 See the [timings and experimental patches](benchmarks/README.md) for the

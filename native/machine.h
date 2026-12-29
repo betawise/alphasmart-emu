@@ -2,7 +2,10 @@
 #pragma once
 #include <algorithm>
 #include <span>
+#include <cstdint>
+#ifndef ALPHA_MUSASHI
 #include "Moira.h"
+#endif
 #include "media.h"
 #include "as3000.h"
 #include "neo_usb.h"
@@ -12,11 +15,9 @@
 #include "lcd.h"
 #include <stdexcept>
 namespace standalone {
-using moira::IrqMode;
-using moira::Moira;
-using moira::u8;
-using moira::u16;
-using moira::u32;
+using u8 = uint8_t;
+using u16 = uint16_t;
+using u32 = uint32_t;
 
 constexpr u32 Flash = 0x400000;
 constexpr u32 Applet = 0x470000;
@@ -206,8 +207,33 @@ struct Board {
     }
 };
 
+// Select the CPU at build time. Keep the board and bus in the machine
+// itself so that the hot Moira callbacks retain their original layout.
+#ifdef ALPHA_MUSASHI
+struct Machine {
+    Machine();
+    ~Machine();
+    Machine(const Machine&) = delete;
+    Machine& operator=(const Machine&) = delete;
+    void Start();
+    bool isStopped();
+
+private:
+    void Activate();
+    void Execute(int level);
+    void* context;
+
+public:
+#else
+using moira::IrqMode;
+using moira::Moira;
 struct Machine : Moira {
-    // Moira's const bus callbacks can still advance a device's read latch.
+    void Start() {
+        setModel(moira::CPUModel::M68000);
+        reset();
+    }
+#endif
+    // Const bus callbacks can still advance a device's read latch.
     mutable Board board;
 
     // Both buses are big endian. Only the Neo has word-wide NOR and
@@ -287,6 +313,7 @@ struct Machine : Moira {
         }
     }
 
+#ifndef ALPHA_MUSASHI
     u8 read8(u32 address) const override { return Fetch<false>(address); }
     u16 read16(u32 address) const override { return Fetch<true>(address); }
     u32 read32(u32 address) const override {
@@ -305,11 +332,16 @@ struct Machine : Moira {
         return IrqMode::USER;
     }
 
+#endif
+
     void Step() {
         int level = board.vz.active() ? 6 : 0;
         while(level && !board.vz.irq_at_level(level)) {
             --level;
         }
+#ifdef ALPHA_MUSASHI
+        Execute(level);
+#else
         if(getIPL() != level) {
             setIPL(level);
         }
@@ -327,6 +359,7 @@ struct Machine : Moira {
             throw std::runtime_error("halt");
         }
         board.Advance(getClock() - before);
+#endif
     }
 };
 

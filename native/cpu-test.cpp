@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Run the same unmodified instruction stream on each backend.
+#include "machine.h"
+#include "emulator.h"
+#include "files.h"
+#include <bit>
+#include <iostream>
+#include <memory>
+#include <string_view>
+
+#ifdef ALPHA_MUSASHI
+extern "C" unsigned m68k_read_memory_8(unsigned address);
+#endif
+
+using namespace standalone;
+
+namespace {
+void Require(bool success, const char* message) {
+    if(!success) throw std::runtime_error(message);
+}
+
+void Prepare(Machine& cpu, unsigned count) {
+    // Read the odd flash lane, exercise two high addresses, then compute
+    // a rolling checksum. An incorrect comparison spins until the deadline.
+    constexpr u16 program[] = {
+        0x7000,                         // moveq #0,d0
+        0x1039, 0x0040, 0x0001,         // move.b $400001,d0
+        0x0c00, 0x0035, 0x6600, 0x0026, // cmpi.b #$35,d0 / bne fail
+        0x11fc, 0x005a, 0xf408,         // move.b #$5a,$fffff408
+        0x13fc, 0x0081, 0x0100, 0x0001, // move.b #$81,$01000001
+        0x2238, 0x0800,                 // move.l $800,d1
+        0xe798, 0xd081, 0x5381,         // rol.l #3,d0 / add.l d1,d0 / subq.l #1,d1
+        0x6600, 0xfff8,                 // bne loop
+        0x21c0, 0x0804,                 // move.l d0,$804
+        0x4e72, 0x2000,                 // stop #$2000
+        0x60fe                          // fail: bra fail
+    };
+    cpu.board.flash[0] = 0xab;
+    cpu.board.flash[1] = 0x35;
+    cpu.Store<true>(0, 7);
+    cpu.Store<true>(2, 0xfff0);
+    cpu.Store<true>(6, 0x1000);
+    cpu.Store<true>(0x800, count >> 16);
+    cpu.Store<true>(0x802, count);
+    unsigned pc = 0x1000;
+    for(auto word : program) {
+        cpu.Store<true>(pc, word);
+        pc += 2;
+    }
+    // Level six interrupt via the DragonBall vector register.
+    cpu.Store<true>(0x46 * 4 + 2, 0x2000);
+    cpu.Store<true>(0x2000, 0x11fc); // move.b #$42,$808
+    cpu.Store<true>(0x2002, 0x42);
+    cpu.Store<true>(0x2004, 0x808);
+    cpu.Store<true>(0x2006, 0x60fe);
+    cpu.Start();
+#ifdef ALPHA_MUSASHI
+    // A MOVE may truncate its operand. Check the full callback result too.
+    Require(m68k_read_memory_8(Flash + 1) == 0x35, "odd flash byte widened");
+#endif
+}
+
+void Check(Machine& cpu, unsigned count) {
+    auto& board = cpu.board;
+    // The loop has four instructions per iteration. Keep host-side STOP
+    // polling out of the timed loop. The longest prefix already ran 20 steps.
+    for(unsigned i = 20; i < count * 4; ++i) cpu.Step();
+    for(unsigned i = 0; i < 52 && !cpu.isStopped(); ++i) cpu.Step();
+    Require(cpu.isStopped(), "STOP deadline");
+    u32 expected = 0x35;
+    for(unsigned i = count; i; --i) expected = std::rotl(expected, 3) + i;
+    Require(be32(board.ram.data() + 0x804) == expected, "arithmetic or flash lane");
+    Require(board.gpio[0x408] == 0x5a && board.lcd[1].ram[0] == 0x81 &&
+            !board.ram[0xf408] && be32(board.ram.data()) == 0x7fff0, "address alias");
+    board.vz.write_word(0xf300, 0x4000, 0xffff);
+    board.vz.write_word(0xf306, 0xfffd, 0xffff);
+    auto& timer = board.vz.timer_state(0);
+    timer.ctl = 0x19;
+    timer.cmp = 15;
+    for(unsigned i = 0; i < 256 && !board.ram[0x808]; ++i) cpu.Step();
+    Require(board.ram[0x808] == 0x42, "timer interrupt did not wake CPU");
+    std::cout << count << " iterations, " << board.ticks << " ticks\n";
+}
+
+// Stream physical pixels to the local comparator, never to a saved session.
+void Frames(Model model, const char* folder, const char* session) {
+    Emulator cpu(ReadMedia(model, folder), ReadFile(session));
+    auto runTo = [&](unsigned ms) {
+        cpu.Run(uint64_t(ms) * Crystal / 1000 - cpu.Ticks());
+    };
+    for(unsigned i = 0; i <= 30; ++i) {
+        runTo(8000 + i * 500);
+        auto pixels = cpu.Frame();
+        std::cout.write(reinterpret_cast<const char*>(pixels.data()), pixels.size());
+        if(i == 30) break;
+        cpu.Key(6, true);
+        runTo(8100 + i * 500);
+        cpu.Key(6, false);
+    }
+}
+}
+
+int main(int argc, char** argv) try {
+    if(argc == 4) {
+        std::string_view model = argv[1];
+        Require(model == "neo" || model == "as3000", "unknown model");
+        Frames(model == "neo" ? Model::Neo : Model::AS3000, argv[2], argv[3]);
+        return 0;
+    }
+    Require(argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--loop"),
+            "expected --loop or MODEL FOLDER SESSION");
+    unsigned count = argc == 1 ? 127 : 4000000;
+    auto first = std::make_unique<Machine>();
+    auto second = std::make_unique<Machine>();
+    Prepare(*first, count);
+    for(int i = 0; i < 20; ++i) first->Step();
+    Prepare(*second, 32);
+    for(int i = 0; i < 16; ++i) second->Step();
+    Check(*first, count);
+    Check(*second, 32);
+    return 0;
+} catch(const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}

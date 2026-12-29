@@ -43,8 +43,7 @@ struct Emulator::State {
             auto storage = Decode(media, session);
             cpu.board.Load(media, &storage);
         }
-        cpu.setModel(moira::CPUModel::M68000);
-        cpu.reset();
+        cpu.Start();
     }
 };
 

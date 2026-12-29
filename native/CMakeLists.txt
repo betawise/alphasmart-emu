@@ -115,3 +115,38 @@ endif()
 add_executable(instrumentation-test instrumentation-test.cpp)
 target_link_libraries(instrumentation-test PRIVATE alphacore)
 add_test(NAME board-instrumentation COMMAND instrumentation-test)
+
+# Optional single-threaded comparison runner. Keep all Musashi definitions
+# private so the normal desktop, Lua and Python builds still use Moira.
+set(MUSASHI_SOURCE "" CACHE PATH "Pinned Musashi source directory for comparison")
+if(MUSASHI_SOURCE)
+    enable_language(C)
+    file(SHA256 "${MUSASHI_SOURCE}/m68kcpu.c" digest)
+    if(NOT digest STREQUAL "0d98c1bfd104929ca393ab6020c05adaa3de5433961cbf924d0ab78a82778405")
+        message(FATAL_ERROR "Expected Musashi 313ebf1")
+    endif()
+    set(generated "${CMAKE_CURRENT_BINARY_DIR}/musashi")
+    file(MAKE_DIRECTORY "${generated}")
+    add_executable(m68kmake "${MUSASHI_SOURCE}/m68kmake.c")
+    add_custom_command(OUTPUT "${generated}/m68kops.c" "${generated}/m68kops.h"
+        COMMAND m68kmake "${generated}" "${MUSASHI_SOURCE}/m68k_in.c"
+        DEPENDS m68kmake "${MUSASHI_SOURCE}/m68k_in.c" VERBATIM)
+    add_library(musashi-board STATIC files.cpp media.cpp
+        emulator.cpp manager.cpp musashi.cpp musashi-state.c
+        "${MUSASHI_SOURCE}/m68kcpu.c" "${MUSASHI_SOURCE}/softfloat/softfloat.c"
+        "${generated}/m68kops.c")
+    target_include_directories(musashi-board PUBLIC "${board}" PRIVATE
+        "${generated}" "${MUSASHI_SOURCE}")
+    target_compile_definitions(musashi-board PUBLIC ALPHA_MUSASHI PRIVATE
+        M68K_EMULATE_INT_ACK=1 M68K_EMULATE_PREFETCH=1
+        M68K_EMULATE_ADDRESS_ERROR=1 M68K_EMULATE_TRACE=1)
+    add_executable(acceptance-musashi acceptance.cpp)
+    target_link_libraries(acceptance-musashi PRIVATE musashi-board)
+    add_executable(cpu-musashi cpu-test.cpp)
+    target_link_libraries(cpu-musashi PRIVATE musashi-board)
+    add_test(NAME musashi-instructions COMMAND cpu-musashi)
+endif()
+
+add_executable(cpu-moira cpu-test.cpp)
+target_link_libraries(cpu-moira PRIVATE alphafiles)
+add_test(NAME moira-instructions COMMAND cpu-moira)
