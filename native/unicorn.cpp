@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Optional AS3000 experiment with the unmodified Unicorn 2.1.4 API.
+// Optional AlphaSmart experiment with the unmodified Unicorn 2.1.4 API.
 #include "machine.h"
 #include <unicorn/unicorn.h>
 #include <charconv>
@@ -42,6 +42,7 @@ struct Machine::Engine {
     const unsigned batch = BatchSize();
     uint64_t deadline = 0;
     unsigned pending = 0;
+    bool clockAccess = false;
     u32 resume = 0;
     bool stopped = false;
     bool yielded = false;
@@ -54,8 +55,18 @@ struct Machine::Engine {
     struct Port {
         Engine* engine;
         u32 base;
+
+        void ObserveClock(uint64_t offset) const {
+            // Neo polls the PLL during startup. A long batch across these
+            // accesses can miss a transition and stall the editor restart.
+            if(base == RegisterBase && !engine->board.classic && (offset & 0xf00) == 0x200)
+                engine->clockAccess = true;
+        }
     };
-    Port ports[3] = {{this, RegisterBase}, {this, Matrix}, {this, Flash}};
+    Port ports[6] = {
+        {this, RegisterBase}, {this, Flash}, {this, Matrix},
+        {this, Right}, {this, Left}, {this, Usb}
+    };
 
     explicit Engine(Machine& owner) : machine(owner), board(owner.board) {}
 
@@ -79,6 +90,7 @@ struct Machine::Engine {
 
     static uint64_t Read(uc_engine*, uint64_t offset, unsigned size, void* opaque) {
         auto& port = *static_cast<Port*>(opaque);
+        port.ObserveClock(offset);
         auto& bus = port.engine->machine;
         u32 address = port.base + offset;
         if(size == 1) return bus.Fetch<false>(address);
@@ -88,6 +100,7 @@ struct Machine::Engine {
 
     static void Write(uc_engine*, uint64_t offset, unsigned size, uint64_t value, void* opaque) {
         auto& port = *static_cast<Port*>(opaque);
+        port.ObserveClock(offset);
         auto& bus = port.engine->machine;
         u32 address = port.base + offset;
         if(size == 1) bus.Store<false>(address, value);
@@ -161,8 +174,9 @@ struct Machine::Engine {
     static void Block(uc_engine* cpu, uint64_t pc, unsigned size, void* data) {
         auto& self = *static_cast<Engine*>(data);
         try {
-            if(self.batch && self.pending >= self.batch) {
+            if(self.batch && (self.pending >= self.batch || self.clockAccess)) {
                 self.Flush();
+                self.clockAccess = false;
                 self.leaveBlock = self.Poll();
             }
             if(self.leaveBlock) {
@@ -180,7 +194,6 @@ struct Machine::Engine {
     }
 
     void Start() {
-        if(!board.classic) throw std::runtime_error("Unicorn supports only AS3000");
         Check(uc_open(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, &cpu));
         Check(uc_ctl_set_cpu_model(cpu, UC_CPU_M68K_M68000));
         Check(uc_ctl_tlb_mode(cpu, UC_TLB_VIRTUAL));
@@ -188,6 +201,9 @@ struct Machine::Engine {
         Check(uc_mem_map_ptr(cpu, Flash, board.flash.size(), UC_PROT_READ | UC_PROT_EXEC,
                              board.flash.data()));
         for(auto& port : ports) {
+            // The AS3000 matrix address is inside Neo flash.
+            if(port.base == Matrix && !board.classic) continue;
+            if(board.classic && (port.base == Right || port.base == Left || port.base == Usb)) continue;
             bool flash = port.base == Flash;
             Check(uc_mmio_map(cpu, flash ? FlashBus : port.base, flash ? board.flash.size() : 4096,
                               Read, &port, Write, &port));
@@ -223,7 +239,7 @@ struct Machine::Engine {
 
     void CheckStack(u32 sp) {
         if((sp & 1) || sp > board.ram.size() - 6)
-            throw std::runtime_error("Invalid AS3000 exception stack");
+            throw std::runtime_error("Invalid 68000 exception stack");
     }
 
     void Enter(unsigned vector, unsigned irq, u32 pc, u16 sr) {

@@ -57,7 +57,12 @@ void Compare(Flat& cpu, const std::filesystem::path& path) {
     // Musashi may deliver a trace exception before returning from execute.
     // Keep those vectors and address errors separate from ordinary steps.
     struct Counts {
-        unsigned total = 0, state = 0, timing = 0, either = 0;
+        unsigned total = 0, state = 0;
+#ifdef ALPHA_UNICORN
+        unsigned events = 0, statusOnly = 0;
+#else
+        unsigned timing = 0, either = 0;
+#endif
     } groups[2][2];
     State before, after;
     for(unsigned i = 0; i < total; ++i) {
@@ -67,7 +72,7 @@ void Compare(Flat& cpu, const std::filesystem::path& path) {
         before.Read(input);
         after.Read(input);
         input.Record(0x456789ab);
-        auto cycles = input.Number();
+        [[maybe_unused]] auto cycles = input.Number();
         bool fault = false;
         for(auto count = input.Number(); count; --count) {
             auto kind = input.Number(1);
@@ -80,33 +85,48 @@ void Compare(Flat& cpu, const std::filesystem::path& path) {
         if(ReadWord(pc) != before.prefetch[0] || ReadWord(pc + 2) != before.prefetch[1])
             throw std::runtime_error("initial prefetch differs from memory");
         cpu.Load(before.regs);
-        auto actual = cpu.Step();
+        [[maybe_unused]] auto actual = cpu.Step();
         auto regs = cpu.Save();
         // The corpus records the next prefetch address. A privileged
         // STOP consumes its immediate without refilling either word.
         // The cores expose the resume PC, already at that address.
         if(before.prefetch[0] == 0x4e72 && (before.regs[17] & 0x2000))
             regs[18] -= 4;
-        bool mismatch = regs != after.regs;
+        bool ramDiff = false;
         for(auto [address, value] : after.words) {
-            mismatch |= ReadWord(address) != value;
+            ramDiff |= ReadWord(address) != value;
         }
+        bool mismatch = ramDiff || regs != after.regs;
         for(auto address : dirty) memory[address] = 0;
         dirty.clear();
         bool trace = before.regs[17] & 0x8000;
         auto& counts = groups[trace][fault];
         ++counts.total;
+#ifdef ALPHA_UNICORN
+        if(cpu.event) {
+            ++counts.events;
+        } else if(mismatch) {
+            ++counts.state;
+            regs[17] = after.regs[17];
+            if(!ramDiff && regs == after.regs) ++counts.statusOnly;
+        }
+#else
         counts.state += mismatch;
         counts.timing += actual != cycles;
         counts.either += mismatch || actual != cycles;
+#endif
     }
     if(input.file.peek() != EOF) throw std::runtime_error("trailing input");
     for(unsigned trace : {0, 1}) {
         for(unsigned fault : {0, 1}) {
             auto& counts = groups[trace][fault];
             std::cout << path.filename().string() << ',' << trace << ',' << fault << ','
-                      << counts.total << ',' << counts.state << ',' << counts.timing
-                      << ',' << counts.either << '\n';
+                      << counts.total << ',' << counts.state << ','
+#ifdef ALPHA_UNICORN
+                      << counts.events << ',' << counts.statusOnly << '\n';
+#else
+                      << counts.timing << ',' << counts.either << '\n';
+#endif
         }
     }
 }
@@ -115,7 +135,11 @@ void Compare(Flat& cpu, const std::filesystem::path& path) {
 int main(int argc, char** argv) try {
     if(argc < 2) throw std::runtime_error("supply v1/*.json.bin files");
     Flat cpu;
+#ifdef ALPHA_UNICORN
+    std::cout << "file,trace,address_error,total,state_diff,events,status_only\n";
+#else
     std::cout << "file,trace,address_error,total,state_diff,cycle_diff,either_diff\n";
+#endif
     for(int i = 1; i < argc; ++i) Compare(cpu, argv[i]);
     return 0;
 } catch(const std::exception& error) {

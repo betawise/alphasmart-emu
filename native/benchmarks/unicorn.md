@@ -2,8 +2,8 @@
 
 Keep the current Moira runner for the single smoke test. Unicorn 2.1.4
 benefits from reusing translated code across many calls. The current
-suite invokes the function once. The later [AS3000 board experiment](#as3000-board-prototype)
-measures longer firmware runs with peripheral emulation.
+suite invokes the function once. The [AS3000](#as3000-board-prototype) and [Neo](#neo-board-prototype) comparisons
+measure longer firmware runs with peripheral emulation.
 
 ## Runtime and arithmetic checks
 
@@ -121,7 +121,7 @@ figures alone cannot predict full-system speed.
 The optional [Unicorn backend](../unicorn.cpp) runs the original AS3000
 System 3.01 and AlphaWord Plus with the same board, display, media,
 keyboard, battery-backed session and Manager code as Moira. This is a
-headless experiment. Neo, the desktop and Lua remain on Moira.
+headless experiment. The desktop and Lua remain on Moira.
 [Unicorn 2.1.4](https://github.com/unicorn-engine/unicorn/tree/2.1.4)
 is a separate GPLv2 dependency. No third-party binaries are included.
 
@@ -215,4 +215,62 @@ This model handles the tested firmware paths. It estimates elapsed time,
 can defer MMIO side effects relative to timer advancement and does not
 implement the full 68000 exception set. Modified RAM code and reprogrammed
 flash have limited cache-invalidation coverage. Keep timing-sensitive
-tests on Moira. No hardware, external USB/IP or Neo results are implied.
+tests on Moira. Neither board comparison covers hardware or external USB/IP.
+
+## Neo board prototype
+
+Use the same build as for AS3000 and point `neo` at the private Neo
+media directory, including Calculator. Run from a disposable directory
+with absolute paths to the executables, comparator and media.
+
+```sh
+"$build/acceptance-unicorn" neo "$neo"
+python3 -B "$native/compare-unicorn.py" "$build" "$neo" --model neo --trials 12
+```
+
+The AS3000 matrix address falls inside Neo flash. On Neo the adapter
+leaves that flash intact and maps both LCD controllers and the USB
+register page above the 24-bit boundary. With uninterrupted batches of
+4096 estimated clocks the editor failed to reopen and the keyboard
+benchmark failed. The adapter now advances time and checks interrupts
+at the next block boundary after Neo clock-register accesses. Applying
+this only to timer registers or only to RTC registers failed the reopen
+check. Applying it to every DragonBall register worked but caused over
+56,000 firmware entries at 512 during the editor replay.
+
+All five modes matched Moira at the battery and restart prompts, blank
+editor, first letter, reopened document and second letter. Each capture
+requires three identical frames. The comparison includes all 264 × 65
+output samples, with no cursor masking. All 31 shared-session frames
+also matched and the benchmark checked each of 30 keypresses in RAM.
+
+Calculator installation, restart, arithmetic and return to AlphaWord
+passed at 128. Independent sessions had identical flash. RAM differed
+by 4 bytes before installation, 26 after installation and 61 on return
+to the editor. The cause of those differences is unresolved.
+
+Using the same temporary Moira instrumentation as for AS3000, the editor
+replay delivered 391 interrupts and first stopped at crystal tick 87,935.
+Unicorn at 128 delivered 391 and first stopped at 88,871 (28.6 ms later).
+It estimated 120.59 million active clocks versus Moira's 120.84 million.
+The [instruction comparison](cpu-comparison.md#unicorn-single-steps)
+shows why matching screens alone is insufficient for general acceptance.
+
+Median milliseconds over 12 interleaved trials per setting, same build
+flags and workload as AS3000. Host load varied, so compare within this
+run. The editor includes 30 guest seconds. Polls and IRQs are from a
+separate replay. No Lua or desktop overhead is included.
+
+| Schedule | Boot wall | Boot CPU | Editor wall | Editor CPU | Polls | IRQs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Moira | 1150.98 | 1078.29 | 643.87 | 607.50 | — | 391 |
+| Unicorn per instruction | 967.87 | 900.59 | 559.02 | 505.58 | 11,595,777 | 379 |
+| Unicorn per block | 488.32 | 468.23 | 351.23 | 330.84 | 3,502,026 | 391 |
+| Unicorn 128 | 452.55 | 438.20 | 280.22 | 255.47 | 1,029,483 | 391 |
+| Unicorn 512 | 387.11 | 366.48 | 272.49 | 255.41 | 514,137 | 391 |
+| Unicorn 4096 | 499.19 | 474.36 | 294.94 | 274.57 | 322,015 | 385 |
+
+At 128, the editor used 23% less CPU time than polling every block.
+Moving to 512 improved boot time but left editor CPU time essentially
+unchanged. At 4096 the editor delivered six fewer interrupts than Moira
+and took longer. Keep 128 as the common experimental setting.

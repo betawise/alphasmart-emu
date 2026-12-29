@@ -169,8 +169,10 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
     });
     capture(device);
     Tap(device, 40);
-    if(!neo) Until(device, "AlphaWord splash", [&] { return Glyphs(device, media, "Al"); });
-    capture(device);
+    if(!neo) {
+        Until(device, "AlphaWord splash", [&] { return Glyphs(device, media, "Al"); });
+        capture(device);
+    }
     Until(device, "blank editor", [&] {
         if(neo) return cursor(0,0,15);
         auto frame = device.Frame();
@@ -331,7 +333,6 @@ int main(int argc, char** argv) try {
     Require(model=="neo" || model=="as3000", "unknown model");
     auto device = model=="neo" ? Model::Neo : Model::AS3000;
     if(argc == 4 && std::string_view(argv[3]) == "--boot-frames") {
-        Require(device == Model::AS3000, "boot frames require AS3000");
         Exercise(device, argv[2], 0, false, false, false, true);
         return 0;
     }

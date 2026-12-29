@@ -145,3 +145,57 @@ DIVS (755), DIVU (754), CHK (658), MULS (628), MULU (623) and BTST
 (24). Musashi's state differences were concentrated in BCD and division.
 Both cores disagreed with every address-error clock total. Investigate
 exception timing separately before relying on either as a timing oracle.
+
+### Unicorn single steps
+
+Configure the [Unicorn build](unicorn.md#as3000-board-prototype) with
+`-DMOIRA_EXPERIMENTS=ON`. Use the same pinned binary corpus as above.
+
+```sh
+cmake --build "$build" -j1 --target steps-moira steps-unicorn
+"$build/steps-moira" "$vectors"/v1/*.json.bin > moira.csv
+"$build/steps-unicorn" "$vectors"/v1/*.json.bin > unicorn.csv
+```
+
+[The adapter](flat-unicorn.h) selects the 68000 model and wraps the
+external bus at 24 bits. Unicorn 2.1.4 crashed inside translation with
+a one-instruction budget on sparse inputs, even in the NOP file. The
+runner now supplies possible sequential exit addresses and stops on
+branch entry. It derives DBcc and RTS targets from the input to avoid
+translating unrelated destination bytes. It samples SR through a guest
+MOVE after saving the other registers. The runner uses no expected
+output to guide execution.
+
+All 317,500 vectors ran. As above, omit TAS and TRAPV from the table.
+`events` counts exits reported through Unicorn's interrupt hook,
+including guest exceptions and RTE. The flat runner does not synthesize
+exception frames. These cases are unscored. A state difference counts
+only a completed instruction. `status_only` is a subset of those
+differences. Unicorn supplies no 68000 cycle totals.
+
+| T | Address error | Cases | State differences | Events |
+| --- | --- | ---: | ---: | ---: |
+| 0 | No | 128,236 | 14,231 | 11,594 |
+| 0 | Yes | 27,811 | 25,463 | 2,348 |
+| 1 | No | 128,658 | 14,324 | 11,775 |
+| 1 | Yes | 27,795 | 25,401 | 2,394 |
+
+Of the 14,231 trace-clear, non-address-error differences, 4,577
+affected SR alone, including all 418 completed DIVS and DIVU differences.
+The other 9,654 affected a register beyond SR or a checked RAM word.
+ABCD, NBCD and SBCD account for 3,092 differences combined. Some cases
+use invalid decimal digits or nonzero reserved bits in indexed extension
+words. These counts measure agreement on randomized vectors. They do
+not estimate the error rate of a compiled applet.
+
+A small independent input reproduces a stack difference. With SR
+`$2004`, A6 and A7 both `$2000` and longword `$12345678` at that address,
+execute `UNLK A7` (`$4e5f`). Moira loads A7 with `$12345678` as in the
+corpus and Unicorn leaves A7 at `$2004`. Both agree on the control
+`UNLK A6` (`$4e5e`), giving A6 `$12345678` and A7 `$2004`.
+
+The local MAME binary has no result column. Its DragonBall devices
+derive from the same microcoded CPU family used to create the corpus.
+A rerun on that build could detect version drift. Independent hardware
+evidence would be needed to settle disagreements. Keep Moira as the
+primary acceptance CPU and run Unicorn selectively for comparisons.

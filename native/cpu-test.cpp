@@ -20,6 +20,28 @@ void Require(bool success, const char* message) {
 }
 
 #ifdef ALPHA_UNICORN
+void CheckNeoDisplay() {
+    auto cpu = std::make_unique<Machine>();
+    cpu->Store<true>(0, 7);
+    cpu->Store<true>(2, 0xfff0);
+    cpu->Store<true>(6, 0x1000);
+    constexpr u16 program[] = {
+        0x13fc, 0x0081, 0x0100, 0x0001, // MOVE.B #$81,$01000001
+        0x13fc, 0x0042, 0x0100, 0x8001, // MOVE.B #$42,$01008001
+        0x4e72, 0x2700
+    };
+    u32 address = 0x1000;
+    for(auto word : program) {
+        cpu->Store<true>(address, word);
+        address += 2;
+    }
+    cpu->Start();
+    cpu->RunUntil(10);
+    auto& board = cpu->board;
+    Require(cpu->isStopped() && board.lcd[1].ram[0] == 0x81 && board.lcd[0].ram[0] == 0x42 &&
+            be32(board.ram.data()) == 0x7fff0 && !board.ram[0x8001], "Neo LCD mapping");
+}
+
 void CheckInterrupt() {
     auto cpu = std::make_unique<Machine>();
     auto& board = cpu->board;
@@ -155,7 +177,8 @@ int main(int argc, char** argv) try {
         return 0;
     }
 #ifdef ALPHA_UNICORN
-    Require(argc == 1, "expected no arguments or as3000 FOLDER SESSION");
+    Require(argc == 1, "expected no arguments or MODEL FOLDER SESSION");
+    CheckNeoDisplay();
     CheckInterrupt();
 #else
     Require(argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--loop"),

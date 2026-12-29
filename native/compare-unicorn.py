@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Compare AS3000 cold boot, keyboard frames and scheduling on two cores."""
+"""Compare AlphaSmart cold boot, keyboard frames and scheduling on two cores."""
 import argparse
 import os
 from pathlib import Path
@@ -10,7 +10,6 @@ import subprocess
 import tempfile
 import time
 
-FRAME = 240 * 36
 MODES = ('Moira', '0', '1', '128', '512', '4096')
 
 
@@ -24,11 +23,11 @@ def Run(work, binary, args, mode, stats=False):
     return subprocess.check_output([binary, *args], cwd=work, env=env, timeout=60)
 
 
-def CheckFrames(label, actual, expected, count):
-    if len(actual) != count * FRAME or len(expected) != count * FRAME:
+def CheckFrames(label, actual, expected, count, size):
+    if len(actual) != count * size or len(expected) != count * size:
         raise ValueError(f'{label} incomplete frame sequence')
     for i in range(count):
-        span = slice(i * FRAME, (i + 1) * FRAME)
+        span = slice(i * size, (i + 1) * size)
         if actual[span] != expected[span]:
             raise ValueError(f'{label} frame {i} differs')
 
@@ -38,8 +37,9 @@ def CpuTime():
     return usage.ru_utime + usage.ru_stime
 
 
-def Compare(work, build, roms, trials):
-    media = ['as3000', roms]
+def Compare(work, build, model, roms, trials):
+    size, checkpoints = (264 * 65, 6) if model == 'neo' else (240 * 36, 7)
+    media = [model, roms]
     editor = work / 'fixture/editor'
     boot = [*media, '--boot-frames']
     replay = [*media, '--benchmark', editor]
@@ -49,9 +49,9 @@ def Compare(work, build, roms, trials):
     for mode in MODES[1:]:
         cold = Run(work, build / 'acceptance-unicorn', boot, mode)
         screen = Run(work, build / 'cpu-unicorn', [*media, editor], mode)
-        CheckFrames(f'{mode} boot', cold, reference, 7)
-        CheckFrames(f'{mode} editor', screen, frames, 31)
-        print(f'Batch {mode} matched 38 frames', flush=True)
+        CheckFrames(f'{mode} boot', cold, reference, checkpoints, size)
+        CheckFrames(f'{mode} editor', screen, frames, 31, size)
+        print(f'Batch {mode} matched {checkpoints + 31} frames', flush=True)
         Run(work, build / 'acceptance-unicorn', replay, mode, stats=True)
 
     for label, args in [('boot and reopen', boot), ('editor', replay)]:
@@ -66,7 +66,7 @@ def Compare(work, build, roms, trials):
                 output = Run(work, binary, args, mode)
                 times[mode].append((time.perf_counter() - start, CpuTime() - cpu))
                 if args == boot:
-                    CheckFrames(f'{mode} boot', output, reference, 7)
+                    CheckFrames(f'{mode} boot', output, reference, checkpoints, size)
                 elif output.strip() != b'Verified 30 keystrokes':
                     raise ValueError(f'{mode} missing keyboard verification')
         for mode, rows in times.items():
@@ -77,13 +77,14 @@ def Compare(work, build, roms, trials):
 def Main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('build', type=Path)
-    parser.add_argument('as3000', type=Path)
+    parser.add_argument('roms', type=Path)
+    parser.add_argument('--model', choices=('neo', 'as3000'), default='as3000')
     parser.add_argument('--trials', type=int, default=12)
     args = parser.parse_args()
     if args.trials < 1:
         parser.error('trials must be positive')
     with tempfile.TemporaryDirectory(prefix='compare-unicorn-') as folder:
-        Compare(Path(folder), args.build.resolve(), args.as3000.resolve(), args.trials)
+        Compare(Path(folder), args.build.resolve(), args.model, args.roms.resolve(), args.trials)
 
 
 if __name__ == '__main__':
