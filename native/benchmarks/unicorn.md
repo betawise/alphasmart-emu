@@ -1,0 +1,116 @@
+# Unicorn on BetaWise arithmetic and board memory
+
+Keep the current Moira runner for the single smoke test. Unicorn 2.1.4
+benefits from reusing translated code across many calls. The current
+suite invokes the function once. No Unicorn board was built.
+
+## Runtime and arithmetic checks
+
+From the native directory use the [experiment build](cpu-comparison.md#optional-experiments),
+Python with pyelftools and Unicorn 2.1.4, and a BetaWise checkout with
+the installed toolchain and `tests/moira/build/runner`. Supply absolute
+paths. The matrix also needs the m68k-linux-gnu binutils.
+
+```sh
+python3 -B benchmarks/unicorn-bench.py "$build/flat-moira" \
+  --betawise "$betawise" --memory --trials 10 \
+  --cross "$betawise/toolchain/build/install/bin/m68k-elf-"
+```
+
+At BetaWise `5815022`, [the harness](unicorn-bench.py) uses the original
+Moira test loader, compiler options and assertions for
+`tests/toolchain/runtime-smoke.c`. The second build omits just the first
+four integer groups in a disposable copy. Both passed, including the
+12-byte long double paths, NaN comparisons, signed zero, subnormal,
+infinity and overflow checks. All three Unicorn memory configurations
+matched the original runner's return PC, 512 KiB RAM and 16 data and
+address registers. The separate matrix checked all 36,478 rows against
+BetaWise's masked result and condition-code oracle with zero mismatches
+on Moira, default Unicorn and split Unicorn. These tests do not check
+cycle timing or every possible floating-point input.
+
+The timed runs use the same linked functions with a small guest loop
+that checks each return value. One fresh engine per sample, ten trials,
+rotating and reversing order. Median wall milliseconds include initial
+translation and execution, excluding compilation, host startup, image
+loading and result comparison. Timed Moira uses the native flat runner
+at `-O2`. The CPU column uses Unicorn's default 68000 translation.
+Virtual uses `UC_TLB_VIRTUAL` alone. Split adds a page-fill callback
+that grants read and write together for data above or at 128 KiB and
+allows execution below it. This layout is specific to these fixtures.
+
+| Guest workload | Moira | CPU | Virtual | Split |
+| --- | ---: | ---: | ---: | ---: |
+| Complete runtime once | 0.219 | 6.161 | 6.083 | 5.868 |
+| Complete runtime ×512 | 84.100 | 71.088 | 73.697 | 29.632 |
+| Floating-point groups once | 0.205 | 4.601 | 4.838 | 4.835 |
+| Floating-point groups ×512 | 72.994 | 48.285 | 56.072 | 23.046 |
+| Read and sum 1 MiB | 50.159 | 6.029 | 5.305 | 5.972 |
+| Fill 1 MiB | 42.105 | 66.378 | 6.659 | 7.219 |
+| Original 1 MiB transform | 76.214 | 126.419 | 69.828 | 69.028 |
+| Source moved by 16 KiB | 77.307 | 71.149 | 11.769 | 12.759 |
+
+A separate control re-entered the one-call floating-point loop ten times
+per engine, with an external deadline instead of an emulation timeout.
+Across 15 engines, split mode took 4.64 ms on first entry and 0.064 ms
+on subsequent entries. Host load varied. The crossover depends on code
+reuse and the mix of operations.
+
+## Why the copy was slow
+
+1. The original buffers at 0x100000 and 0x800000 are 7 MiB apart.
+   Unicorn indexes its [software translation cache](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/include/exec/cpu_ldst.h#L98-L107)
+   by page number with a mask. With [256 initial slots](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/include/exec/cpu-defs.h#L85-L86)
+   and [4 KiB pages](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/target/m68k/cpu-param.h#L17),
+   both streams compete for the same slot on every byte. Moving the
+   source four pages breaks that pattern. The table can resize.
+2. The [68000 mapping](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/target/m68k/helper.c#L504-L510)
+   includes execute permission with the MMU disabled. Unicorn treats
+   [RAM as clean](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/include/exec/ram_addr.h#L70-L73)
+   and [keeps executable translations on the store handling path](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/accel/tcg/cputlb.c#L1189-L1216).
+   Virtual translation lets a data fill omit execute. With no custom
+   fill it [grants one access type at a time](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/softmmu/unicorn_vtlb.c#L79-L94),
+   which hurts alternating reads and writes on the same page.
+3. Even a read/write hook restricted to an untouched peripheral range
+   raised shifted virtual time from 11.77 to 79.51 ms. The [x86-64
+   translator](https://github.com/unicorn-engine/unicorn/blob/2.1.4/qemu/tcg/i386/tcg-target.inc.c#L1765-L1771)
+   routes memory through helpers when memory hooks are present.
+
+## Board implications
+
+Apply [the traffic counters](board-traffic.patch) with
+`patch -p1 < benchmarks/board-traffic.patch` in a disposable native source
+copy, rebuild acceptance and repeat [the editor benchmark](cpu-comparison.md#board-speed)
+once per process. Both verified 30 keys. The counters exclude program
+fetches and count longwords as two bus words. They model conflicts in a
+fixed 256-slot data table. They do not measure Unicorn cache misses.
+
+| Moira workload | RAM and flash reads | Writes | Other bus accesses | Slot conflicts |
+| --- | ---: | ---: | ---: | ---: |
+| Neo | 3,360,405 | 1,593,463 | 838,826 | 27 |
+| AS3000 | 1,646,608 | 831,374 | 96,037 | 29 |
+
+To measure native callbacks with the Linux Python wheel, set `wheel` to
+the installed unicorn package directory.
+
+```sh
+g++ -std=c++20 -O2 -I"$wheel/include" benchmarks/unicorn-mmio.cpp \
+  -L"$wheel/lib" -Wl,-rpath,"$wheel/lib" -l:libunicorn.so.2 -o "$build/mmio"
+"$build/mmio"
+```
+
+[The device loop](unicorn-mmio.cpp) increments one byte 500,000 times,
+checking the result and all one million callbacks. Median milliseconds
+over nine trials with RAM and an MMIO port both mapped in every run:
+
+| Mapping | RAM | Native MMIO |
+| --- | ---: | ---: |
+| CPU | 27.41 | 40.51 |
+| Virtual | 124.87 | 117.23 |
+| Split | 4.32 | 38.40 |
+
+A board experiment should map ordinary pages directly and use native
+MMIO for device pages. It would need to handle RAM code, flash command
+modes, executable page invalidation, interrupt deadlines, timers and STOP.
+The flat split policy cannot simply be copied onto a board. The memory
+figures alone cannot predict full-system speed.

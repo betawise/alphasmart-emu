@@ -1,0 +1,52 @@
+--- a/machine.h
++++ b/machine.h
+@@ -2,0 +3,2 @@
++#include <array>
++#include <cstdio>
+@@ -317,2 +319,33 @@
+-    u8 read8(u32 address) const override { return Fetch<false>(address); }
+-    u16 read16(u32 address) const override { return Fetch<true>(address); }
++    // Diagnostic only. Count the data bus transactions that would compete
++    // for a default Unicorn 68000 software TLB slot. Exclude code fetches.
++    struct Traffic {
++        std::array<unsigned, 256> tags{};
++        unsigned long long reads = 0, writes = 0, other = 0, conflicts = 0;
++
++        ~Traffic() {
++            std::fprintf(stderr, "reads=%llu writes=%llu other=%llu conflicts=%llu\n",
++                         reads, writes, other, conflicts);
++        }
++    };
++    void Count(u32 address, bool write) const {
++        static Traffic traffic;
++        if(address >= board.ram.size() && address - Flash >= board.flash.size()) {
++            ++traffic.other;
++            return;
++        }
++        if(write) ++traffic.writes;
++        else ++traffic.reads;
++        auto page = address >> 12;
++        auto& tag = traffic.tags[page & 255];
++        if(tag && tag != page + 1) ++traffic.conflicts;
++        tag = page + 1;
++    }
++
++    u8 read8(u32 address) const override {
++        Count(address, false);
++        return Fetch<false>(address);
++    }
++    u16 read16(u32 address) const override {
++        if((getFC() & 3) != 2) Count(address, false);
++        return Fetch<true>(address);
++    }
+@@ -323,2 +356,8 @@
+-    void write8(u32 address, u8 value) const override { Store<false>(address,value); }
+-    void write16(u32 address, u16 value) const override { Store<true>(address,value); }
++    void write8(u32 address, u8 value) const override {
++        Count(address, true);
++        Store<false>(address,value);
++    }
++    void write16(u32 address, u16 value) const override {
++        Count(address, true);
++        Store<true>(address,value);
++    }

@@ -94,6 +94,9 @@ python3 benchmarks/unicorn-bench.py "$build/flat-moira" --cross "$cross" --trial
 
 ### Flat memory
 
+See the [BetaWise runtime and memory follow-up](unicorn.md) for actual
+soft-float tests, translation settings and board traffic.
+
 [The runner](unicorn-bench.py) times execution from entry to exit,
 including first translation in a fresh Unicorn instance. It excludes
 process startup, image setup and comparison. Both engines must reach
