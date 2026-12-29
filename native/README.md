@@ -493,3 +493,43 @@ The test runner also accepts the original Neo's 2 MiB bottom-boot flash
 and the [ISP1161 device port](board/legacy-usb.h) for single-buffer control,
 bulk and interrupt transfers. This support is limited to the exercised
 device modes. Host, isochronous and double-buffer operation are unverified.
+
+## Native instrumentation and Python
+
+[Instrumented](instrumentation.h) adds probes to a disposable machine without
+introducing script or socket dependencies in the board core. Both
+[Lua](lua.cpp) and the optional [Python extension](python.cpp) use it.
+The desktop continues to use the ordinary machine.
+
+| Operation | Lua | Python |
+| --- | --- | --- |
+| Run to an absolute 32768 Hz deadline or a PC | `board.run(tick, pc1, pc2)` | `cpu.run(tick, [pc1, pc2])` |
+| Begin observing stack writes | `board.stack(first, last)` | `cpu.begin_stack(first, last)` |
+| Finish and return the minimum SP | `board.stack()` | `cpu.end_stack()` |
+| Arm a read or write stop | `board.watch(write, first, last)` | `cpu.watch(write, first, last)` |
+| Disarm and retrieve the last run's first hit | `board.watch()` | `cpu.end_watch()` |
+
+Ranges are inclusive byte addresses. There is one monitor and one watch
+per CPU. The monitor samples SP at entry and on overlapping guest writes.
+It does not detect stack adjustments that never write. A watch finishes
+the instruction before returning. A hit contains the aligned bus address,
+data and byte-enable mask. No hit returns no Lua values or Python `None`.
+Reads include instruction prefetch. Direct `memory` calls bypass taps and
+may have MMIO side effects. Use `ram` and `display` for passive snapshots.
+
+Install nanobind 2.9.2 in the build interpreter and use Python development
+headers. With the pinned CPU available, build the optional module with
+
+```sh
+cmake -S . -B build/python -DALPHA_DESKTOP=OFF -DALPHA_PYTHON=ON \
+  -Dnanobind_DIR="$(python3 -m nanobind --cmake_dir)" \
+  -DPython_EXECUTABLE="$(command -v python3)" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/python -j2
+ctest --test-dir build/python --output-on-failure
+```
+
+With the build directory on `PYTHONPATH`, `alpha_board.Neo(flash_bytes)`
+creates an isolated machine from a prepared 2 or 4 MiB image. The initial
+Python interface targets Neo. Python observer taps take the bus tuple
+above. Use `clear_taps()` in a finally block to release callbacks before
+discarding the CPU. Keep callbacks brief and avoid recursive execution.

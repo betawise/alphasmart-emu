@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Headless board instrumentation. Only run trusted local test scripts.
-#include "machine.h"
+#include "instrumentation.h"
 #include "files.h"
 #include "socket.h"
 extern "C" {
@@ -17,24 +17,14 @@ extern "C" {
 
 using namespace standalone;
 
-struct Probe : Machine {
+struct Probe : Instrumented {
     lua_State* lua;
-    mutable bool inTap = false, writeTap = false;
-    bool exited = false;
-    std::optional<u32> nextPC;
     struct Tap {
         u32 first, last;
         int callback;
     };
     std::vector<Tap> taps[2];
-    // Page filter keeps unrelated instruction fetches out of Lua.
-    std::array<std::array<bool, 65536>, 2> watched{};
-    u16 Notify(bool writing, u32 address, u16 data, u16 mask) const {
-        if(!watched[writing][(address >> 8) & 65535]) return data;
-        return NotifyWatched(writing, address, data, mask);
-    }
-
-    u16 NotifyWatched(bool writing, u32 address, u16 data, u16 mask) const {
+    u16 Dispatch(bool writing, u32 address, u16 data, u16 mask) const override {
         const auto& list = taps[writing];
         for(size_t i = 0, count = list.size(); i < count; ++i) {
             auto tap = list[i];
@@ -43,34 +33,11 @@ struct Probe : Machine {
             lua_pushinteger(lua, address);
             lua_pushinteger(lua, data);
             lua_pushinteger(lua, mask);
-            inTap = true;
-            writeTap = writing;
             if(lua_pcall(lua, 3, 1, 0)) throw std::runtime_error(lua_tostring(lua,-1));
-            inTap = false;
             if(lua_isinteger(lua,-1)) data = lua_tointeger(lua,-1);
             lua_pop(lua,1);
         }
         return data;
-    }
-    u16 read16(u32 a) const override {
-        auto v = Fetch<true>(a);
-        return Notify(false,a,v,65535);
-    }
-    u8 read8(u32 a) const override {
-        u8 v = Fetch<false>(a);
-        auto data = Notify(false,a & ~1u,v * 257,a%2 ? 255 : 65280);
-        return a%2 ? data : data>>8;
-    }
-    void write16(u32 a,u16 v) const override {
-        Store<true>(a,Notify(true,a,v,65535));
-    }
-    void write8(u32 a,u8 v) const override {
-        auto data = Notify(true,a & ~1u,v * 257,a%2 ? 255 : 65280);
-        Store<false>(a,a%2 ? data : data>>8);
-    }
-    void Resume(u32 pc) {
-        flags &= ~moira::State::STOPPED;
-        jump(pc);
     }
 };
 
@@ -141,56 +108,54 @@ static int StorageData(lua_State* L) {
 
 static int Register(lua_State* L) {
     std::string_view name = luaL_checkstring(L,1);
-    bool write = lua_gettop(L)>1;
-    u32 v = write ? luaL_checkinteger(L,2) : 0;
-    if(name=="PC" || name=="CURPC") {
-        if(write) {
-            // Changing the queue inside a bus callback corrupts the
-            // instruction which owns that access. Finish its bus cycles.
-            if(cpu.inTap) cpu.nextPC = v;
-            else cpu.Resume(v);
-        }
-        // MAME exposes the prefetched word as PC at a STOP boundary.
-        // Reads can prefetch a branch target while PC0 still names the branch.
-        // For stack writes the test needs the instruction issuing the write.
-        v = cpu.inTap && cpu.writeTap ? cpu.getPC0() : cpu.getPC() + (name=="PC" && cpu.isStopped() ? 2 : 0);
-    } else if(name=="SR") {
-        if(write) cpu.setSR(v);
-        v = cpu.getSR();
-    } else if(name=="SP") {
-        if(write) cpu.setSP(v);
-        v = cpu.getSP();
-    } else if(name.size()==2 && name[1]>='0' && name[1]<='7' && (name[0]=='D'||name[0]=='A')) {
-        int n = name[1]-'0';
-        if(name[0]=='D') {
-            if(write) cpu.setD(n,v);
-            v = cpu.getD(n);
-        } else {
-            if(write) cpu.setA(n,v);
-            v = cpu.getA(n);
-        }
-    } else return luaL_error(L,"unknown register");
-    lua_pushinteger(L,v);
+    std::optional<u32> value;
+    if(lua_gettop(L) > 1) value = luaL_checkinteger(L, 2);
+    try {
+        lua_pushinteger(L, cpu.Register(name, value));
+    } catch(const std::invalid_argument&) {
+        return luaL_error(L, "unknown register");
+    }
     return 1;
 }
 
 static int Memory(lua_State* L) {
-    u32 address = luaL_checkinteger(L,1);
-    int width = luaL_checkinteger(L,2);
-    if(width!=8 && width!=16 && width!=32) return luaL_error(L,"invalid width");
-    if(lua_gettop(L)>2) {
-        u32 data = luaL_checkinteger(L,3);
-        if(width==8) cpu.Store<false>(address,data);
-        else {
-            if(width==32) cpu.Store<true>(address,data>>16);
-            cpu.Store<true>(address+(width==32 ? 2:0),data);
-        }
+    u32 address = luaL_checkinteger(L, 1);
+    int width = luaL_checkinteger(L, 2);
+    if(width != 8 && width != 16 && width != 32) return luaL_error(L, "invalid width");
+    if(lua_gettop(L) > 2) {
+        cpu.Memory(address, width, luaL_checkinteger(L, 3));
         return 0;
     }
-    u32 data = width==8 ? u8(cpu.Fetch<false>(address)) : cpu.Fetch<true>(address);
-    if(width==32) data = (data<<16) | cpu.Fetch<true>(address+2);
-    lua_pushinteger(L,data);
+    lua_pushinteger(L, cpu.Memory(address, width));
     return 1;
+}
+
+static int Stack(lua_State* L) {
+    if(lua_gettop(L)) {
+        u32 first = luaL_checkinteger(L, 1), last = luaL_checkinteger(L, 2);
+        if(first > last) return luaL_error(L, "invalid stack range");
+        cpu.BeginStack(first, last);
+        return 0;
+    }
+    if(!cpu.stack) return luaL_error(L, "stack monitor inactive");
+    cpu.stack.reset();
+    lua_pushinteger(L, cpu.lowestSP);
+    return 1;
+}
+
+static int Watch(lua_State* L) {
+    if(lua_gettop(L)) {
+        u32 first = luaL_checkinteger(L, 2), last = luaL_checkinteger(L, 3);
+        if(first > last) return luaL_error(L, "invalid watch range");
+        cpu.Watch(lua_toboolean(L, 1), first, last);
+        return 0;
+    }
+    cpu.watch.reset();
+    if(!cpu.hit) return 0;
+    lua_pushinteger(L, cpu.hit->address);
+    lua_pushinteger(L, cpu.hit->data);
+    lua_pushinteger(L, cpu.hit->mask);
+    return 3;
 }
 
 static int Tap(lua_State* L) {
@@ -206,7 +171,7 @@ static int Tap(lua_State* L) {
     u32 last = luaL_checkinteger(L,3);
     luaL_checktype(L,4,LUA_TFUNCTION);
     list.push_back({first,last,luaL_ref(L,LUA_REGISTRYINDEX)});
-    for(u32 p=first>>8;p<=last>>8;++p) cpu.watched[write][p&65535]=true;
+    cpu.MarkTap(write, first, last);
     lua_pushinteger(L,list.size()-1);
     return 1;
 }
@@ -258,27 +223,21 @@ static int Exit(lua_State*) {
 
 static uint64_t nextPoll = 0;
 
-template<bool watch>
-static void AdvanceUntil(uint64_t target, std::span<const u32> stops = {}) {
-    while(!cpu.exited && board.ticks < target) {
-        if constexpr(watch) {
-            if(std::find(stops.begin(), stops.end(), cpu.getPC()) != stops.end()) break;
-        }
-        if(board.ticks >= nextPoll) {
-            transport.Poll(board);
-            nextPoll = board.ticks + 32;
-        }
-        cpu.Step();
-        if(cpu.nextPC) {
-            cpu.Resume(*cpu.nextPC);
-            cpu.nextPC.reset();
-        }
+static void Poll(Board& board) {
+    if(board.ticks >= nextPoll) {
+        transport.Poll(board);
+        nextPoll = board.ticks + 32;
     }
 }
 
 static int Run(lua_State* L) {
     auto target = luaL_optinteger(L,1,0);
     if(target < 0) return luaL_error(L, "negative clock deadline");
+    if(!target) {
+        lua_pushinteger(L, board.ticks);
+        return 1;
+    }
+    if(cpu.inTap) return luaL_error(L, "recursive execution in bus tap");
     // An optional PC list stops at the same instruction boundary that CURPC
     // exposes. Never redirect execution or suppress a peripheral clock.
     int count = lua_gettop(L) - 1;
@@ -289,9 +248,9 @@ static int Run(lua_State* L) {
         }
         std::vector<u32> stops(count);
         for(int i = 0; i < count; ++i) stops[i] = lua_tointeger(L, i+2);
-        AdvanceUntil<true>(target, stops);
+        cpu.Run(target, stops, Poll);
     } else {
-        AdvanceUntil<false>(target);
+        cpu.Run(target, {}, Poll);
     }
     lua_pushinteger(L,board.ticks);
     return 1;
@@ -303,7 +262,7 @@ int main(int argc,char** argv) try {
     auto L = cpu.lua = state.get();
     luaL_openlibs(L);
     const luaL_Reg api[] = {{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"register",Register},{"memory",Memory},
-        {"pixel",Pixel},{"display",Display},{"tap",Tap},{"key",Key},{"run",Run},{nullptr,nullptr}};
+        {"pixel",Pixel},{"display",Display},{"tap",Tap},{"key",Key},{"stack",Stack},{"watch",Watch},{"run",Run},{nullptr,nullptr}};
     luaL_newlib(L,api);
     lua_setglobal(L,"board");
     lua_newtable(L);
