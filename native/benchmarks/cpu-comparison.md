@@ -199,3 +199,99 @@ derive from the same microcoded CPU family used to create the corpus.
 A rerun on that build could detect version drift. Independent hardware
 evidence would be needed to settle disagreements. Keep Moira as the
 primary acceptance CPU and run Unicorn selectively for comparisons.
+
+### Which differences matter to applets?
+
+Use the same build and input directories as above. Run the board
+checks with disposable sessions. The optional audit target compiles
+Moira with counters that are absent from regular builds.
+
+```sh
+cmake --build "$build" -j1 --target acceptance-audit steps-moira steps-unicorn
+for core in moira unicorn; do
+    "$build/steps-$core" --brief-index "$vectors"/v1/*.json.bin > "$build/$core-brief.csv"
+done
+"$build/acceptance-audit" neo "$neo"
+"$build/acceptance-audit" as3000 "$as3000"
+python3 -B benchmarks/scan-applets.py "$applets"
+```
+
+**Indexed addressing.** The raw vectors include random bits 10–8
+in index extensions. Later CPUs use these bits for scaling and full
+extensions. A second, explicitly modified run [locates the extensions](index.h)
+and clears just those bits in memory, including the expected unchanged
+code words. Neither the inputs on disk nor the raw comparison change.
+On the same 128,236 cases, Moira again had zero state differences and
+3,442 cycle differences. Unicorn went from 14,231 to 6,599 state
+differences and from 11,594 to 11,384 unscored events. This is a net
+change, since decoding differently can also reveal other differences.
+
+| Family after forcing brief indexing | State differences | What to investigate |
+| --- | ---: | --- |
+| ABCD, NBCD, SBCD | 3,069 | Decimal operands and flags, including invalid digits |
+| MOVE to SR, EORI/ORI to SR, STOP | 2,235 | Reserved SR bits and selection of the active stack |
+| DIVS, DIVU | 477 | Status only, especially quotient overflow |
+| ADDX.B, SUBX.B | 262 | Byte predecrement through A7 |
+| UNLK A7, JSR (A7) | 179 | Stack pointer also used as operand |
+| ASL.W, ASR.W, LSR.W | 160 | Memory shifts, including differing written data |
+| MOVEM | 82 | Predecrement storing the address register used as base |
+| CHK | 72 | Status only |
+| Line F | 60 | Exception decoding |
+| Bcc | 3 | Branch displacement byte $ff |
+
+The separate raw event count includes 5,587 privilege exceptions,
+1,181 line A, 1,160 line F, 1,233 TRAP, 305 RTE, 708 CHK, 204 division
+by zero, one address error and 1,215 illegal-instruction exits. Of the
+last group 653 were RTR, 536 were immediate bit instructions and 26
+were line F. The board adapter handles line A, TRAP and RTE itself.
+Counting all exits as successes or all as CPU errors would misrepresent
+what the flat runner checks.
+
+**Observed firmware.** [The audit](exposure.h) samples pending opcodes
+before execution, so a pending interrupt can cause an extra sample.
+These are the boot, typing, restart, Calculator installation, arithmetic
+and editor return paths of the native acceptance test.
+
+| Metric | Neo | AS3000 |
+| --- | ---: | ---: |
+| Samples | 187,260,627 | 117,717,746 |
+| UNLK A6 | 40 | 40 |
+| UNLK A7 | 0 | 0 |
+| DIVU.W D1,D0 | 941,781 | 482,035 |
+| Other division, overflow or zero divisor | 0 | 0 |
+
+Neither run saw the nonzero index bits, skipped index reads, tested
+reserved SR inputs, decimal instructions, affected memory shift forms,
+JSR (A7), byte ADDX/SUBX predecrement through A7 or self-storing MOVEM
+predecrement. The SR input check covers immediate forms and MOVE from D0.
+These checks identify exposure, with no assertion of instruction parity.
+
+**Applet code.** Point `applets` at a directory of existing ELF builds.
+[The scan](scan-applets.py) uses GNU m68k objdump in 68000 mode and
+limits the sweep to function symbols with known sizes. In 18 images
+with sized functions (two further FlashRam images had none), it found
+372,813 candidate sites, including 135 UNLK A6, zero UNLK A7 and 60
+division sites. The other stack hazards, affected memory shifts and BCD
+forms in the scan were absent. Build variants share code. Inline data
+can be misidentified and unsized assembly is excluded. This is a static
+sample of local builds. Execution coverage remains unknown.
+
+Use Unicorn for fast feedback on workloads with demonstrated parity.
+Keep integration, cycle-sensitive tests and final acceptance on Moira.
+
+**Minimal probes.** To isolate ordinary encodings, use the flat adapters
+with a fresh supervisor state (SR $2000), A0 $2000, A7 $3000, D0 $10000
+and D1 1. Start each test with word $8000 at (A0). These are emulator
+observations without an independent hardware measurement.
+
+| Instruction | Moira | Unicorn |
+| --- | --- | --- |
+| LSR.W (A0), $e2d0 | memory $4000 | memory $c000 |
+| ASR.W (A0), $e0d0 | memory $c000 | memory $c000 |
+| ASL.W (A0), $e1d0 | SR $2017 | SR $2015 |
+| DIVU.W D1,D0, $80c1 | SR $200a | SR $2002 |
+| MOVEM.L A7,-(A7), $48e7 $0001 | stored $3000 | stored $2ffc |
+
+The logical right shift is a data error on a straightforward operand.
+Treat new code using memory shifts as a reason to require a Moira run
+even during development.

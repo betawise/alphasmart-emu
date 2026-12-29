@@ -9,6 +9,9 @@
 #if !defined(ALPHA_MUSASHI) && !defined(ALPHA_UNICORN)
 #include "Moira.h"
 #endif
+#ifdef ALPHA_EXPOSURE
+#include "benchmarks/exposure.h"
+#endif
 #include "media.h"
 #include "as3000.h"
 #include "neo_usb.h"
@@ -376,6 +379,9 @@ public:
             board.Advance(cycles);
             return;
         }
+#ifdef ALPHA_EXPOSURE
+        if(!(flags & moira::State::STOPPED)) exposure.Sample(*this, Flash);
+#endif
         const auto cycles = execute();
         if(isHalted()) {
             throw std::runtime_error("halt");

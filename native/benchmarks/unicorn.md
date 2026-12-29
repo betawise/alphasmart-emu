@@ -274,3 +274,32 @@ At 128, the editor used 23% less CPU time than polling every block.
 Moving to 512 improved boot time but left editor CPU time essentially
 unchanged. At 4096 the editor delivered six fewer interrupts than Moira
 and took longer. Keep 128 as the common experimental setting.
+
+### Shared USB transport
+
+Enable `-DALPHA_TCP=ON` for a headless build with Boost headers.
+Desktop and Lua configurations already enable this transport. Run the
+following from the native source directory with the neotools checkout
+on PYTHONPATH if it is outside the usual sibling location.
+
+```sh
+cmake --build "$build" -j1 --target acceptance-unicorn
+python3 -B check-usb.py "$build/acceptance-unicorn" neo "$neo"
+python3 -B check-usb.py "$build/acceptance-unicorn" as3000 "$as3000"
+```
+
+At 128 clocks both guests switched from HID to communications mode.
+The Manager replies were 0230 on Neo and 0220 on AS3000. The neotools
+library read the typed document and wrote 1,286 characters. Both
+guests returned the exact text before and after restart. This exercises
+the shared [socket implementation](../socket.cpp) and the Python
+device bridge over loopback. It omits the kernel USB/IP client, CLI,
+wxWidgets and physical USB.
+
+Unicorn shares the board, media, display, session, Manager and socket
+sources. CPU mapping, translation, exceptions and interrupt scheduling
+live in the adapter. The [instrumentation](../instrumentation.h) still
+depends on Moira stepping, registers and bus callbacks. A fast applet
+runner should start with input, RAM, display and bounded time advances.
+Stack monitoring, exact instruction stops and watchpoints would need
+separate support and performance checks.

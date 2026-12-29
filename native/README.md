@@ -306,7 +306,9 @@ were outside this test.
 The [Unicorn board prototype](benchmarks/unicorn.md#as3000-board-prototype)
 runs Neo and AS3000 firmware headlessly, with optional interrupt batching.
 The desktop and normal test runners still use Moira. Unicorn is a separate
-GPLv2 dependency for the experimental executables only.
+GPLv2 dependency for the experimental executables only. See the
+[instruction exposure study](benchmarks/cpu-comparison.md#which-differences-matter-to-applets)
+and [loopback tests](benchmarks/unicorn.md#shared-usb-transport).
 
 ### Experimental Musashi comparison
 

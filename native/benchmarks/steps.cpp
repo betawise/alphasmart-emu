@@ -2,10 +2,12 @@
 // Read the little-endian SingleStepTests/m68000 v1 binary format directly.
 #define TRACK_WRITES
 #include "flat.h"
+#include "index.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 struct Input {
@@ -50,7 +52,23 @@ struct State {
     }
 };
 
-void Compare(Flat& cpu, const std::filesystem::path& path) {
+// Secondary experiment on v1 only. Keep the raw corpus as the baseline.
+// Force the brief, unscaled index form emitted by a 68000 assembler.
+void BriefIndex(Long pc, State& after) {
+    VisitIndexes(ReadWord(pc), [&](unsigned offset) {
+        Long address = pc + 2 * offset;
+        Word old = ReadWord(address);
+        Word value = old & ~0x0700;
+        if(old == value) return;
+        WriteWord(address, value);
+        // Preserve the expected code image unless the instruction wrote it.
+        for(auto& [location, word] : after.words) {
+            if(location == (address & Mask) && word == old) word = value;
+        }
+    });
+}
+
+void Compare(Flat& cpu, const std::filesystem::path& path, bool brief) {
     Input input(path);
     input.Expect(0x1a3f5d71);
     unsigned total = input.Number();
@@ -84,6 +102,7 @@ void Compare(Flat& cpu, const std::filesystem::path& path) {
         auto pc = before.regs[18] - 4;
         if(ReadWord(pc) != before.prefetch[0] || ReadWord(pc + 2) != before.prefetch[1])
             throw std::runtime_error("initial prefetch differs from memory");
+        if(brief) BriefIndex(pc, after);
         cpu.Load(before.regs);
         [[maybe_unused]] auto actual = cpu.Step();
         auto regs = cpu.Save();
@@ -133,14 +152,16 @@ void Compare(Flat& cpu, const std::filesystem::path& path) {
 }
 
 int main(int argc, char** argv) try {
-    if(argc < 2) throw std::runtime_error("supply v1/*.json.bin files");
+    bool brief = argc > 1 && std::string_view(argv[1]) == "--brief-index";
+    int first = brief ? 2 : 1;
+    if(argc <= first) throw std::runtime_error("supply v1/*.json.bin files");
     Flat cpu;
 #ifdef ALPHA_UNICORN
     std::cout << "file,trace,address_error,total,state_diff,events,status_only\n";
 #else
     std::cout << "file,trace,address_error,total,state_diff,cycle_diff,either_diff\n";
 #endif
-    for(int i = 1; i < argc; ++i) Compare(cpu, argv[i]);
+    for(int i = first; i < argc; ++i) Compare(cpu, argv[i], brief);
     return 0;
 } catch(const std::exception& error) {
     std::cerr << error.what() << '\n';

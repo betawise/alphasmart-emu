@@ -349,7 +349,7 @@ int main(int argc, char** argv) try {
         return 0;
     }
 #ifndef ALPHA_TCP
-    Require(argc==3, "build with ALPHA_DESKTOP for TCP");
+    Require(argc==3, "build with ALPHA_TCP for TCP");
 #endif
     Exercise(device, argv[2], argc>=4 ? std::stoul(argv[3]) : 0, reopen, install, false);
     return 0;
