@@ -140,22 +140,22 @@ struct Board {
                 throw std::runtime_error("watchdog");
             }
         }
-        for(unsigned i = 0; i < 2; ++i) {
-            auto& timer = vz.timer_state(i);
-            if(!(timer.ctl & 1)) {
-                continue;
-            }
-            uint64_t phase = fraction[i] + uint64_t(cycles) * vz.timer_source_hz(i);
-            uint64_t period = uint64_t(hz) * (timer.prer + 1);
-            while(phase >= period) {
-                phase -= period;
-                if(++timer.cnt == timer.cmp) {
-                    vz.compare(i);
-                }
-            }
-            fraction[i] = phase;
-        }
+        if(vz.timer_state(0).ctl & 1) AdvanceTimer(0, cycles, hz);
+        if(vz.timer_state(1).ctl & 1) AdvanceTimer(1, cycles, hz);
         vz.set_pending(0x100000, UsbInterrupt());
+    }
+
+    void AdvanceTimer(unsigned i, unsigned cycles, unsigned hz) {
+        auto& timer = vz.timer_state(i);
+        uint64_t phase = fraction[i] + uint64_t(cycles) * vz.timer_source_hz(i);
+        uint64_t period = uint64_t(hz) * (timer.prer + 1);
+        while(phase >= period) {
+            phase -= period;
+            if(++timer.cnt == timer.cmp) {
+                vz.compare(i);
+            }
+        }
+        fraction[i] = phase;
     }
 
     static bool Port(unsigned p) {
@@ -353,12 +353,11 @@ struct Machine : Moira {
             board.Advance(cycles);
             return;
         }
-        auto before = getClock();
-        execute();
+        const auto cycles = execute();
         if(isHalted()) {
             throw std::runtime_error("halt");
         }
-        board.Advance(getClock() - before);
+        board.Advance(cycles);
 #endif
     }
 };

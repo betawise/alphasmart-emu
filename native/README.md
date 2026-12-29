@@ -186,7 +186,12 @@ To supply Moira yourself, configure a fresh build directory with
 `-DMOIRA_SOURCE=/path/to/Moira/Moira`. Use the directory containing
 `Moira.cpp` and `LICENSE` at [revision a029fe0](https://github.com/dirkwhoffmann/Moira/tree/a029fe02f748ada12db04375f336a6c195825e0f/Moira).
 CMake checks the template before changing the 68000 address mask in
-the build copy.
+the build copy. Both machines use the 68000 instruction set. By default
+this build also omits Moira's 68010 and 68020 handler tables and rejects
+other CPU models. Configure with `-DMOIRA_68000_ONLY=OFF` to restore the
+full model selector. This option is local to our CMake integration and
+leaves the supplied sources untouched. See the [build and instruction
+comparisons](benchmarks/cpu-comparison.md) for measurements and reproduction.
 
 ## Licensing
 

@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Read the little-endian SingleStepTests/m68000 v1 binary format directly.
+#define TRACK_WRITES
+#include "flat.h"
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+struct Input {
+    std::ifstream file;
+
+    explicit Input(const std::filesystem::path& path) : file(path, std::ios::binary) {
+        file.exceptions(std::ios::badbit | std::ios::failbit);
+    }
+
+    Long Number(unsigned bytes = 4) {
+        Long result = 0;
+        for(unsigned i = 0; i < bytes; ++i) result |= Long(file.get()) << (8 * i);
+        return result;
+    }
+
+    void Expect(Long value) {
+        if(Number() != value) throw std::runtime_error("invalid vector record");
+    }
+
+    void Record(Long kind) {
+        Number(); // record length
+        Expect(kind);
+    }
+};
+
+struct State {
+    Registers regs;
+    std::array<Long, 2> prefetch;
+    std::vector<std::pair<Long, Word>> words;
+
+    void Read(Input& input) {
+        input.Record(0x01234567);
+        for(auto& reg : regs) reg = input.Number();
+        for(auto& word : prefetch) word = input.Number();
+        auto count = input.Number();
+        if(count > 65536) throw std::runtime_error("unexpected RAM size");
+        words.resize(count);
+        for(auto& [address, value] : words) {
+            address = input.Number();
+            value = input.Number(2);
+        }
+    }
+};
+
+void Compare(Flat& cpu, const std::filesystem::path& path) {
+    Input input(path);
+    input.Expect(0x1a3f5d71);
+    unsigned total = input.Number();
+    // Musashi may deliver a trace exception before returning from execute.
+    // Keep those vectors and address errors separate from ordinary steps.
+    struct Counts {
+        unsigned total = 0, state = 0, timing = 0, either = 0;
+    } groups[2][2];
+    State before, after;
+    for(unsigned i = 0; i < total; ++i) {
+        input.Record(0xabc12367);
+        input.Record(0x89abcdef);
+        input.file.ignore(input.Number());
+        before.Read(input);
+        after.Read(input);
+        input.Record(0x456789ab);
+        auto cycles = input.Number();
+        bool fault = false;
+        for(auto count = input.Number(); count; --count) {
+            auto kind = input.Number(1);
+            fault |= kind == 4 || kind == 5;
+            input.file.ignore(kind ? 24 : 4);
+        }
+
+        for(auto [address, value] : before.words) WriteWord(address, value);
+        auto pc = before.regs[18] - 4;
+        if(ReadWord(pc) != before.prefetch[0] || ReadWord(pc + 2) != before.prefetch[1])
+            throw std::runtime_error("initial prefetch differs from memory");
+        cpu.Load(before.regs);
+        auto actual = cpu.Step();
+        auto regs = cpu.Save();
+        // The corpus records the next prefetch address. A privileged
+        // STOP consumes its immediate without refilling either word.
+        // The cores expose the resume PC, already at that address.
+        if(before.prefetch[0] == 0x4e72 && (before.regs[17] & 0x2000))
+            regs[18] -= 4;
+        bool mismatch = regs != after.regs;
+        for(auto [address, value] : after.words) {
+            mismatch |= ReadWord(address) != value;
+        }
+        for(auto address : dirty) memory[address] = 0;
+        dirty.clear();
+        bool trace = before.regs[17] & 0x8000;
+        auto& counts = groups[trace][fault];
+        ++counts.total;
+        counts.state += mismatch;
+        counts.timing += actual != cycles;
+        counts.either += mismatch || actual != cycles;
+    }
+    if(input.file.peek() != EOF) throw std::runtime_error("trailing input");
+    for(unsigned trace : {0, 1}) {
+        for(unsigned fault : {0, 1}) {
+            auto& counts = groups[trace][fault];
+            std::cout << path.filename().string() << ',' << trace << ',' << fault << ','
+                      << counts.total << ',' << counts.state << ',' << counts.timing
+                      << ',' << counts.either << '\n';
+        }
+    }
+}
+}
+
+int main(int argc, char** argv) try {
+    if(argc < 2) throw std::runtime_error("supply v1/*.json.bin files");
+    Flat cpu;
+    std::cout << "file,trace,address_error,total,state_diff,cycle_diff,either_diff\n";
+    for(int i = 1; i < argc; ++i) Compare(cpu, argv[i]);
+    return 0;
+} catch(const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}
