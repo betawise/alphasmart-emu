@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Optional AlphaSmart experiment with the unmodified Unicorn 2.1.4 API.
-#include "machine.h"
+#include "instrumentation.h"
+#include <cstring>
+#include <deque>
+#include <vector>
 #include <unicorn/unicorn.h>
 #include <charconv>
 #include <cstdio>
@@ -39,6 +42,7 @@ struct Machine::Engine {
     Machine& machine;
     Board& board;
     uc_engine* cpu = nullptr;
+    uc_context* sample = nullptr;
     const unsigned batch = BatchSize();
     uint64_t deadline = 0;
     unsigned pending = 0;
@@ -51,6 +55,121 @@ struct Machine::Engine {
     std::exception_ptr failure;
     unsigned long long blocks = 0, polls = 0, interrupts = 0, starts = 0;
     unsigned long long stops = 0, traps = 0, activeCycles = 0, firstStop = 0;
+
+    // Flash programming routines are copied to the stack. In virtual
+    // TLB mode a guest store can leave an old translation at that address.
+    // Check only executing RAM bytes, since the stack itself keeps changing.
+    std::vector<u8> translatedRam;
+
+    bool Stale(u32 pc, unsigned size) {
+        if(pc >= board.ram.size()) return false;
+        if(translatedRam.empty()) translatedRam = board.ram;
+        size = std::min<unsigned>(size, board.ram.size() - pc);
+        if(!std::memcmp(translatedRam.data() + pc, board.ram.data() + pc, size))
+            return false;
+        std::memcpy(translatedRam.data() + pc, board.ram.data() + pc, size);
+        Change(pc, size);
+        return true;
+    }
+
+    Instrumented* probe = nullptr;
+    // Hook userdata must stay valid when a callback adds another tap.
+    struct Hook {
+        Engine* engine;
+        bool write;
+        u32 first, last;
+
+        // Dispatch already visits every matching Lua callback. Only the
+        // first matching Unicorn hook should report this bus transaction.
+        bool First(u32 address) const {
+            for(const auto& prior : engine->ranges) {
+                if(&prior == this) return true;
+                if(write == prior.write && address >= prior.first && address <= prior.last)
+                    return false;
+            }
+            return false;
+        }
+    };
+    std::deque<Hook> ranges;
+    u32 changedFirst = UINT32_MAX, changedEnd = 0;
+    std::optional<u32> executing;
+    std::vector<uint64_t> breaks;
+    bool paused = false;
+
+    void Change(u32 address, unsigned size) {
+        changedFirst = std::min(changedFirst, address);
+        changedEnd = std::max(changedEnd, address + size);
+    }
+
+    void Refresh() {
+        if(changedEnd) {
+            Check(uc_ctl_remove_cache(cpu, uint64_t(changedFirst), uint64_t(changedEnd)));
+            changedFirst = UINT32_MAX;
+            changedEnd = 0;
+        }
+    }
+
+    // Split long transfers into the two 16-bit cycles exposed by Lua.
+    u32 Observe(bool write, u32 address, unsigned size, u32 value) {
+        if(!probe) return value;
+        if(size == 4) {
+            auto high = Observe(write, address, 2, value >> 16);
+            return (high << 16) | Observe(write, address + 2, 2, value & 65535);
+        }
+        if(size == 2) return probe->Notify(write, address, value, 0xffff);
+        auto data = probe->Notify(write, address & ~1u, (value & 255) * 257,
+                                  address & 1 ? 0xff : 0xff00);
+        return address & 1 ? data & 255 : data >> 8;
+    }
+
+    static void FetchTap(uc_engine*, uint64_t address, unsigned, void* opaque) {
+        auto& hook = *static_cast<Hook*>(opaque);
+        if(!hook.First(address)) return;
+        auto& self = *hook.engine;
+        self.executing = address;
+        self.Observe(false, address, 2, self.machine.Fetch<true>(address));
+        self.executing.reset();
+    }
+
+    static void RamTap(uc_engine*, uc_mem_type type, uint64_t address, int size,
+                       int64_t value, void* opaque) {
+        auto& hook = *static_cast<Hook*>(opaque);
+        if(!hook.First(address)) return;
+        auto& self = *hook.engine;
+        // TCG reports the write before committing a predecrement to A7.
+        // Include the destination of the push in the stack high-water mark.
+        auto& p = *self.probe;
+        if(type == UC_MEM_WRITE && p.stack && address >= p.stack->first && address <= p.stack->last)
+            p.lowestSP = std::min(p.lowestSP, u32(address));
+        self.Observe(type == UC_MEM_WRITE, address, size, value);
+    }
+
+    // With a memory hook present, Unicorn 2.1.4 synchronizes PC before
+    // the MMIO callback. Without it a tap may see the block's entry PC.
+    // The MMIO callback itself supplies the data and handles overrides.
+    static void Sync(uc_engine*, uc_mem_type, uint64_t, int, int64_t, void*) {}
+
+    void AddProbe(bool write, u32 first, u32 last) {
+        for(const auto& prior : ranges) {
+            if(write == prior.write && first >= prior.first && last <= prior.last) return;
+        }
+        auto& range = ranges.emplace_back(this, write, first, last);
+        uc_hook hook;
+        if(last >= board.ram.size()) {
+            Check(uc_hook_add(cpu, &hook, write ? UC_HOOK_MEM_WRITE : UC_HOOK_MEM_READ,
+                              reinterpret_cast<void*>(Sync), this, first, last));
+        }
+        if(first < board.ram.size()) {
+            Check(uc_hook_add(cpu, &hook, write ? UC_HOOK_MEM_WRITE : UC_HOOK_MEM_READ_AFTER,
+                              reinterpret_cast<void*>(RamTap), &range, first,
+                              std::min<u32>(last, board.ram.size() - 1)));
+        }
+        if(!write && first < StatusCode) {
+            Check(uc_hook_add(cpu, &hook, UC_HOOK_CODE, reinterpret_cast<void*>(FetchTap),
+                              &range, first, std::min(last, StatusCode - 1)));
+            Change(first, last - first + 1);
+        }
+    }
 
     struct Port {
         Engine* engine;
@@ -72,6 +191,7 @@ struct Machine::Engine {
 
     ~Engine() {
         if(!cpu) return;
+        if(sample) uc_context_free(sample);
         uc_close(cpu);
         if(std::getenv("UNICORN_STATS")) {
             std::fprintf(stderr, "blocks=%llu polls=%llu irqs=%llu starts=%llu stops=%llu "
@@ -93,9 +213,9 @@ struct Machine::Engine {
         port.ObserveClock(offset);
         auto& bus = port.engine->machine;
         u32 address = port.base + offset;
-        if(size == 1) return bus.Fetch<false>(address);
-        if(size == 2) return bus.Fetch<true>(address);
-        return (u32(bus.Fetch<true>(address)) << 16) | bus.Fetch<true>(address + 2);
+        if(size == 1) return port.engine->Observe(false, address, size, bus.Fetch<false>(address));
+        if(size == 2) return port.engine->Observe(false, address, size, bus.Fetch<true>(address));
+        return port.engine->Observe(false, address, size, (u32(bus.Fetch<true>(address)) << 16) | bus.Fetch<true>(address + 2));
     }
 
     static void Write(uc_engine*, uint64_t offset, unsigned size, uint64_t value, void* opaque) {
@@ -103,6 +223,7 @@ struct Machine::Engine {
         port.ObserveClock(offset);
         auto& bus = port.engine->machine;
         u32 address = port.base + offset;
+        value = port.engine->Observe(true, address, size, value);
         if(size == 1) bus.Store<false>(address, value);
         else if(size == 2) bus.Store<true>(address, value);
         else {
@@ -179,6 +300,13 @@ struct Machine::Engine {
                 self.clockAccess = false;
                 self.leaveBlock = self.Poll();
             }
+            if(self.probe) {
+                if(!self.breaks.empty() && std::find(self.breaks.begin(), self.breaks.end(), pc) != self.breaks.end())
+                    self.paused = true;
+                self.leaveBlock |= self.paused || self.probe->callbackError ||
+                                   self.probe->exited || self.probe->nextPC.has_value();
+            }
+            if(!self.leaveBlock && self.Stale(pc, size)) self.leaveBlock = true;
             if(self.leaveBlock) {
                 self.yielded = true;
                 self.resume = pc;
@@ -225,6 +353,16 @@ struct Machine::Engine {
         resume = be32(board.ram.data() + 4);
     }
 
+    u16 TapStatus() {
+        // Never recursively enter the engine in a bus tap. The interrupt
+        // mask is available in the saved context even with lazy flags.
+        if(!sample) Check(uc_context_alloc(cpu, &sample));
+        Check(uc_context_save(cpu, sample));
+        u32 value = 0;
+        Check(uc_context_reg_read(sample, UC_M68K_REG_SR, &value));
+        return value;
+    }
+
     // The 2.1.4 SR getter changes cc_op before evaluating lazy flags.
     // Let a guest MOVE materialize them without modifying the CCR.
     u16 Status() {
@@ -260,6 +398,10 @@ struct Machine::Engine {
     void Run(uint64_t target) {
         deadline = target;
         while(board.ticks < deadline) {
+            if(probe) {
+                if(paused || probe->exited || probe->nextPC || probe->callbackError) return;
+            }
+            Refresh();
             if(auto level = Level()) {
                 u16 sr = Status();
                 if(level > ((sr >> 8) & 7)) {
@@ -275,12 +417,22 @@ struct Machine::Engine {
             yielded = false;
             leaveBlock = false;
             ++starts;
-            Check(uc_emu_start(cpu, resume, 0xffffffff, 0, 0));
+            if(!breaks.empty()) {
+                Check(uc_ctl_exits_enable(cpu));
+                Check(uc_ctl_set_exits(cpu, breaks.data(), breaks.size()));
+            }
+            auto result = uc_emu_start(cpu, resume, 0xffffffff, 0, 0);
+            if(!breaks.empty()) Check(uc_ctl_exits_disable(cpu));
+            Check(result);
             if(failure) std::rethrow_exception(failure);
             Flush();
             if(yielded) continue;
             resume = Get(UC_M68K_REG_PC);
             if(exception == ExceptionNone) {
+                if(!breaks.empty() && std::find(breaks.begin(), breaks.end(), resume) != breaks.end()) {
+                    paused = true;
+                    return;
+                }
                 if(machine.Fetch<true>(resume - 4) != 0x4e72)
                     throw std::runtime_error("Unexpected Unicorn halt");
                 stopped = true;
@@ -311,4 +463,79 @@ void Machine::Start() {
 }
 void Machine::RunUntil(uint64_t end) { engine->Run(end); }
 bool Machine::isStopped() { return engine->stopped; }
+
+void Instrumented::Start() {
+    auto previous = std::move(engine);
+    Machine::Start();
+    engine->probe = this;
+    if(previous) {
+        for(const auto& hook : previous->ranges)
+            engine->AddProbe(hook.write, hook.first, hook.last);
+    }
+}
+
+u32 Instrumented::ProgramCounter() const {
+    if(!engine) return 0;
+    if(inTap && engine->executing) return *engine->executing;
+    if(inTap) return engine->Get(UC_M68K_REG_PC);
+    return engine->resume;
+}
+
+u32 Instrumented::getSP() const { return engine->Get(UC_M68K_REG_A7); }
+
+void Instrumented::AddProbe(bool write, u32 first, u32 last) {
+    engine->AddProbe(write, first, last);
+}
+
+void Instrumented::Invalidate(u32 address, int width) {
+    if(engine && address < board.ram.size()) engine->Change(address, width / 8);
+}
+
+void Instrumented::Resume(u32 pc) {
+    engine->resume = pc;
+    engine->stopped = false;
+}
+
+u32 Instrumented::Register(std::string_view name, std::optional<u32> value) {
+    if(name == "PC" || name == "CURPC") {
+        if(value) {
+            if(inTap) nextPC = *value;
+            else Resume(*value);
+        }
+        // The compatibility API exposes the prefetched word after STOP
+        // as PC, and the actual resume instruction as CURPC.
+        return ProgramCounter() + (name == "PC" && !inTap && engine->stopped ? 2 : 0);
+    }
+    if(name == "SR") {
+        if(value) engine->Set(UC_M68K_REG_SR, *value);
+        return inTap ? engine->TapStatus() : engine->Status();
+    }
+    int reg;
+    if(name == "SP") reg = UC_M68K_REG_A7;
+    else if(name.size() == 2 && name[1] >= '0' && name[1] <= '7' &&
+            (name[0] == 'D' || name[0] == 'A')) {
+        reg = (name[0] == 'D' ? UC_M68K_REG_D0 : UC_M68K_REG_A0) + name[1] - '0';
+    } else throw std::invalid_argument("unknown register");
+    if(value) engine->Set(reg, *value);
+    return engine->Get(reg);
+}
+
+void Instrumented::Run(uint64_t end, std::span<const u32> stops, void (*poll)(Board&)) {
+    if(inTap) throw std::logic_error("recursive execution in bus tap");
+    if(watch) throw std::logic_error("Unicorn does not support instruction watch stops");
+    engine->breaks.assign(stops.begin(), stops.end());
+    for(auto pc : stops) engine->Change(pc, 2);
+    engine->paused = false;
+    while(!exited && board.ticks < end && !engine->paused) {
+        if(poll) poll(board);
+        engine->Run(poll ? std::min(end, board.ticks + 32) : end);
+        if(callbackError) std::rethrow_exception(std::exchange(callbackError, {}));
+        if(nextPC) {
+            Resume(*nextPC);
+            nextPC.reset();
+        }
+    }
+    for(auto pc : stops) engine->Change(pc, 2);
+    engine->breaks.clear();
+}
 }

@@ -69,8 +69,14 @@ static int Load(lua_State* L) {
     } else {
         board.Load(media);
     }
+#ifdef ALPHA_UNICORN
+    cpu.Start();
+#else
+    // Keep the original initialization sequence so GCC 12 also preserves
+    // the layout of the default executable, including cold exception paths.
     cpu.setModel(moira::CPUModel::M68000);
     cpu.reset();
+#endif
     if(lua_isinteger(L,8)) transport.Open(board,lua_tointeger(L,8));
     return 0;
 }
@@ -89,8 +95,7 @@ static int Reset(lua_State* L) {
     fresh.ticks = board.ticks;
     board = std::move(fresh);
     board.UpdateKeys(false);
-    cpu.setIPL(0);
-    cpu.reset();
+    cpu.Restart();
     return 0;
 }
 
@@ -274,6 +279,6 @@ int main(int argc,char** argv) try {
     if(luaL_dofile(L,argv[1])) throw std::runtime_error(lua_tostring(L,-1));
     return 0;
 } catch(const std::exception& e) {
-    fprintf(stderr,"Lua board test failed at PC=%08x: %s\n",cpu.getPC(),e.what());
+    fprintf(stderr,"Lua board test failed at PC=%08x: %s\n",cpu.ProgramCounter(),e.what());
     return 1;
 }

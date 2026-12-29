@@ -121,7 +121,7 @@ figures alone cannot predict full-system speed.
 The optional [Unicorn backend](../unicorn.cpp) runs the original AS3000
 System 3.01 and AlphaWord Plus with the same board, display, media,
 keyboard, battery-backed session and Manager code as Moira. This is a
-headless experiment. The desktop and Lua remain on Moira.
+headless experiment. The desktop and default Lua runner use Moira.
 [Unicorn 2.1.4](https://github.com/unicorn-engine/unicorn/tree/2.1.4)
 is a separate GPLv2 dependency. No third-party binaries are included.
 
@@ -298,8 +298,103 @@ wxWidgets and physical USB.
 
 Unicorn shares the board, media, display, session, Manager and socket
 sources. CPU mapping, translation, exceptions and interrupt scheduling
-live in the adapter. The [instrumentation](../instrumentation.h) still
-depends on Moira stepping, registers and bus callbacks. A fast applet
-runner should start with input, RAM, display and bounded time advances.
-Stack monitoring, exact instruction stops and watchpoints would need
-separate support and performance checks.
+live in the adapter.
+
+## Lua applet tests
+
+Add `-DALPHA_LUA=ON` to the [headless configuration](#as3000-board-prototype).
+Supply `-DLUA_SOURCE="$lua"` for a local Lua 5.4 source tree. Build both
+executables, then run from an initialized BetaWise checkout with its private
+fixtures, built SDK and font providers. Use absolute paths for the build
+and scratch directories. The USB cases need local loopback sockets.
+
+```sh
+cmake --build "$build" -j1 --target alpha-lua alpha-lua-unicorn instrumentation-test
+ctest --test-dir "$build" -R instrumentation --output-on-failure
+export EMU=alphasmart-emu BETAWISE_EMULATOR="$PWD/tests/alphasmart-emu/run"
+export TMPDIR="$scratch" FLASHCARDS_TEST_TMPDIR="$scratch"
+for runner in alpha-lua alpha-lua-unicorn; do
+    export ALPHA_LUA="$build/$runner"
+    "$ALPHA_LUA" tests/lua/check.lua "$PWD/tests/lua"
+    python3 -B tests/flashcards/check-emu.py --engine coroutine
+    python3 -B tests/filemanager/archive/check-ui.py
+    python3 -B tests/filemanager/check-usb-applet.py
+    python3 -B tests/filemanager/check-usb-neo.py
+    python3 -B tests/filemanager/check-usb-neo.py --neo1
+done
+```
+
+The [shared binding](../lua.cpp) uses the [instrumentation interface](../instrumentation.h).
+Moira retains its inline instruction loop. Unicorn estimates cycles and
+yields at translated block boundaries. Requested PC samples split the
+block before a listed instruction. AS3000 USB needs the fixture to request
+a sample after the keyboard routine saves its registers. Its original
+frame-only sampling can miss every safe PC in one block. The fixture
+still checks the interrupt mask and PC. Neo already requests samples.
+Set `EMU` as above so the harness disconnects the simulated Neo cable.
+
+Unicorn checks RAM code before executing each block. The Neo read-only
+USB case reuses stack addresses for different flash routines. Executing
+an old translation there restored the wrong registers and returned into
+data. Invalidate changed code outside the JIT callback and retry at the
+same PC. The [firmware-free smoke test](../instrumentation.lua) exercises
+host and guest code replacement, overlapping probes, stack monitoring,
+status flags and a stop inside a block.
+
+### Limits
+
+- RAM and instruction taps observe accesses. Only the MMIO path supports
+  replacing data. A code tap sees the executing opcode, without 68000
+  prefetch. A PC redirect from a tap takes effect at a block boundary.
+- Stack measurements include destinations in the monitored range because
+  Unicorn can report a push before updating A7. Writes below SP can make
+  this conservative. Read the interrupt mask in callbacks and sample
+  full condition codes at a stopped boundary.
+- Instruction watch stops remain Moira-only. Use Moira for cycle and
+  interrupt-sensitive checks. Passing these applet scenarios does not
+  resolve the [CPU differences](cpu-comparison.md#which-differences-matter-to-applets).
+
+### Acceptance and timing
+
+Tested BetaWise 5815022 with the AS3000 sampling change above. FlashCards
+has a Neo UI only. For each font configuration, retain the first Moira
+session's LCD JSON, text and observations in disposable storage. Call
+the FlashCards driver's `Compare(..., cross=True)` against each later
+`RunSession` before its temporary directory closes. All 301 files matched
+byte for byte. Each run used 5,606 stack bytes. Redraw labels and order
+matched for all 23 events per configuration, 25 for proportional fonts.
+Guest timestamps are excluded from this comparison.
+
+File Manager passed cancel, backup, browse, full and compact on both
+models. The UI fixtures checked the controller or bitmap and flash data.
+Backup and browse stack peaks matched at 5,616 and 3,376 bytes on AS3000
+and 5,632 and 4,656 bytes on Neo. Each of AS3000, Neo and early Neo passed
+writable MTP, writable PTP and read-only PTP, including the applicable
+codec, transfer recovery and shutdown checks. These are applet socket
+tests, separate from the Manager tests above.
+
+On an i3-1005G1 with GCC 12.2, `-O2 -DNDEBUG` and Unicorn 2.1.4 at batch 128,
+one sequential pass gave these CPU seconds (user plus system). Time the
+`ALPHA_LUA` processes for UI rows and the entire Python driver for USB
+rows, including setup and host operations. The shared host varied in
+load and speed. Treat the numbers as observations on these workloads.
+
+| Workload | Moira | Unicorn |
+| --- | ---: | ---: |
+| Neo FlashCards, five configurations | 22.69 | 32.01 |
+| AS3000 archive UI, five cases | 7.53 | 8.96 |
+| Neo archive UI, five cases | 36.81 | 42.48 |
+| AS3000 USB, three cases | 37.43 | 30.10 |
+| Neo USB, three cases | 60.39 | 31.80 |
+| Early Neo USB, three cases | 64.19 | 41.90 |
+
+Rotating the order of three builds over three no-provider FlashCards
+runs, the final Moira binary used 5.06–6.42 CPU seconds (median 6.08)
+and Unicorn 6.77–6.86 (median 6.79). The third build was an intermediate
+Moira executable with a different layout. Even the unchanged baseline
+varied substantially under load. Avoid extrapolating to the full suite.
+
+The final Moira `alpha-lua` matched the pre-change 9405247 executable
+byte for byte with the same build path, sources for dependencies and flags.
+The Lua runner keeps the original Moira startup sequence to avoid even
+changing cold code layout. No runtime CPU selection was added.

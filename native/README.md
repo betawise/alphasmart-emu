@@ -312,7 +312,7 @@ and [loopback tests](benchmarks/unicorn.md#shared-usb-transport).
 
 ### Experimental Musashi comparison
 
-Moira remains the desktop, Lua and Python CPU. For a headless comparison
+Moira remains the default desktop, Lua and Python CPU. For a headless comparison
 use a clean, unpacked [Musashi 313ebf1](https://github.com/kstenerud/Musashi/tree/313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd)
 alongside the pinned Moira tree. Supply both source directories locally.
 Musashi and its bundled SoftFloat 2b have separate notices and terms in
@@ -562,6 +562,11 @@ Build the headless [runner](lua.cpp) with `-DALPHA_LUA=ON` and the
 5.4 source directory containing `lua.h` to compile the interpreter locally
 instead of using a system development package. `-DALPHA_DESKTOP=OFF`
 removes the wxWidgets requirement. Lua is never linked into the desktop.
+
+With `UNICORN_ROOT` set, the same build also provides
+[`alpha-lua-unicorn`](benchmarks/unicorn.md#lua-applet-tests). Both runners
+use the same Lua binding and board. CPU selection happens at build time.
+Use Moira for instruction timing, watchpoints and integration checks.
 
 `alpha-lua script.lua [args...]` runs trusted local scripts with standard
 Lua libraries. The process owns one disposable machine. The `board` table

@@ -37,8 +37,29 @@ struct Instrumented : Machine {
     mutable std::optional<Access> hit;
     std::array<std::array<bool, 65536>, 2> watched{};
 
+#ifdef ALPHA_UNICORN
+    void Start();
+    void Restart() { Start(); }
+    u32 ProgramCounter() const;
+    u32 getSP() const;
+    void AddProbe(bool write, u32 first, u32 last);
+    void Invalidate(u32 address, int width);
+    void Resume(u32 pc);
+    u32 Register(std::string_view name, std::optional<u32> value = {});
+    void Run(uint64_t deadline, std::span<const u32> stops, void (*poll)(Board&));
+#else
+    void Restart() {
+        setIPL(0);
+        reset();
+    }
+    u32 ProgramCounter() const { return getPC(); }
+#endif
+
     void BeginStack(u32 first, u32 last) {
         if(first > last) throw std::invalid_argument("invalid stack range");
+#ifdef ALPHA_UNICORN
+        AddProbe(true, first, last);
+#endif
         stack = Range{first, last};
         lowestSP = getSP();
     }
@@ -52,6 +73,9 @@ struct Instrumented : Machine {
 
     void MarkTap(bool write, u32 first, u32 last) {
         if(first > last) throw std::invalid_argument("invalid tap range");
+#ifdef ALPHA_UNICORN
+        AddProbe(write, first, last);
+#endif
         for(u32 page = first >> 8; page <= last >> 8; ++page)
             watched[write][page & 65535] = true;
     }
@@ -79,6 +103,7 @@ struct Instrumented : Machine {
         return data;
     }
 
+#ifndef ALPHA_UNICORN
     u16 read16(u32 address) const override {
         return Notify(false, address, Fetch<true>(address), 0xffff);
     }
@@ -103,6 +128,8 @@ struct Instrumented : Machine {
         jump(pc);
     }
 
+#endif
+
     // Direct test accesses bypass taps. Device reads may still have side effects.
     u32 Memory(u32 address, int width, std::optional<u32> value = {}) {
         if(width != 8 && width != 16 && width != 32)
@@ -113,6 +140,9 @@ struct Instrumented : Machine {
                 if(width == 32) Store<true>(address, *value >> 16);
                 Store<true>(address + (width == 32 ? 2 : 0), *value);
             }
+#ifdef ALPHA_UNICORN
+            Invalidate(address, width);
+#endif
             return *value;
         }
         if(width == 8) return u8(Fetch<false>(address));
@@ -120,6 +150,7 @@ struct Instrumented : Machine {
         return width == 32 ? (high << 16) | Fetch<true>(address + 2) : high;
     }
 
+#ifndef ALPHA_UNICORN
     u32 Register(std::string_view name, std::optional<u32> value = {}) {
         if(name == "PC" || name == "CURPC") {
             if(value) {
@@ -176,5 +207,6 @@ private:
             }
         }
     }
+#endif
 };
 }

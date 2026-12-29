@@ -253,6 +253,7 @@ struct Machine : Moira {
     mutable Board board;
 #ifdef ALPHA_UNICORN
 private:
+    friend struct Instrumented;
     std::unique_ptr<Engine> engine;
 public:
 #else
