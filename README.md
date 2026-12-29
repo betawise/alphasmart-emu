@@ -1,8 +1,9 @@
 # AlphaSmart Emulator
 
-The [standalone Moira emulator](moira/README.md) runs the AlphaSmart Neo
-and AlphaSmart 3000. It provides a wxWidgets desktop application and the
-default headless runner for BetaWise. MAME remains the reference emulator
+The [native AlphaSmart Emulator](native/README.md) runs the AlphaSmart Neo
+and AlphaSmart 3000 using Dirk W. Hoffmann’s [Moira 68k CPU core](https://github.com/dirkwhoffmann/Moira).
+It provides a wxWidgets desktop application and the default headless runner
+for BetaWise. MAME remains the reference emulator
 and powers the browser build. Applet feature tests live in BetaWise.
 
 ## Browser build

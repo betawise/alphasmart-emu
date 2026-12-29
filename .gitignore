@@ -18,3 +18,6 @@ cfg/
 /devices/mc68328/palm/comparison.json
 
 /site/
+# Local builds and sessions from before the native directory rename.
+/moira/build/
+/moira/*.asmstate
