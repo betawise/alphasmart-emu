@@ -439,3 +439,39 @@ and the cached version took 4.23. Both executed 27,245,658 blocks and
 delivered 67 interrupts. The cache key must come from the same
 `NeoLCD.refresh()` that populated the pixel reader. Taking a second
 sample in the predicate changed the keypress frame during testing.
+
+## Full BetaWise board suite
+
+With the setup above and prebuilt applets, time each runner separately
+from the BetaWise root. Use the same two jobs and leave `UNICORN_BATCH`
+unset for the default 128 estimated clocks.
+
+```sh
+for runner in alpha-lua-unicorn alpha-lua; do
+    ALPHA_LUA="$build/$runner" python3 -Bu tests/profile-suite.py \
+        -k -j2 JOBS=2 EMU=alphasmart-emu check-emu
+done
+```
+
+With the BetaWise harness fixes on b07fb8a and local Unicorn 7c5db941,
+both runs passed the Neo and AS3000 suite. All 249 PASS lines matched
+after ignoring temporary paths and ordering. Unicorn used 438.17 s wall
+and 825.26 s CPU. Moira used 673.00 s wall and 1237.92 s CPU. These are
+single runs on a shared host. The comparison covers applet acceptance.
+Unicorn still estimates cycles and uses stack painting.
+
+The mixed-heap test observes function entry on Unicorn because a fixed
+prologue offset can point inside an instruction. BrainWise waits for
+the keyboard STOP and applet focus. The adapter checks translated NOR
+against flash after programming begins so self-relocating code cannot
+reuse stale blocks. The CPU regression calls a NOR routine before and
+after programming a different immediate into it.
+
+For the AS3000 1,100-record stationary packing case, replaying the same
+staged image with `UNICORN_STATS=1` took 41.43 s before and 9.15 s after
+the adapter changes. Checking the interrupt mask before leaving a block
+cut engine starts from 7,433,130 to 153,926. Both runs executed 61,263,445
+blocks, took two interrupts, and produced identical flash. The profiler
+attributed 28.3 s of the two-job Unicorn suite to compaction limits across
+all models and 73.7 s on Moira. Those samples split elapsed time between
+concurrent jobs.

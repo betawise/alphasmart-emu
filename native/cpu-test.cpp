@@ -42,6 +42,38 @@ void CheckNeoDisplay() {
             be32(board.ram.data()) == 0x7fff0 && !board.ram[0x8001], "Neo LCD mapping");
 }
 
+void CheckFlashRewrite() {
+    auto cpu = std::make_unique<Machine>();
+    cpu->Store<true>(0, 7);
+    cpu->Store<true>(2, 0xfff0);
+    cpu->Store<true>(6, 0x1000);
+    auto& flash = cpu->board.flash;
+    flash[0x10000] = 0x70; // MOVEQ #3,D0 then RTS
+    flash[0x10001] = 3;
+    flash[0x10002] = 0x4e;
+    flash[0x10003] = 0x75;
+    constexpr u16 program[] = {
+        0x4eb9, 0x0041, 0x0000,
+        0x11c0, 0x0800,                 // Save first result
+        0x33fc, 0x00aa, 0x0040, 0x0aaa, // Unlock and program NOR
+        0x33fc, 0x0055, 0x0040, 0x0554,
+        0x33fc, 0x00a0, 0x0040, 0x0aaa,
+        0x33fc, 0x7001, 0x0041, 0x0000, // MOVEQ #1,D0
+        0x4eb9, 0x0041, 0x0000,
+        0x11c0, 0x0801,
+        0x4e72, 0x2700
+    };
+    u32 address = 0x1000;
+    for(auto word : program) {
+        cpu->Store<true>(address, word);
+        address += 2;
+    }
+    cpu->Start();
+    cpu->RunUntil(1000);
+    Require(cpu->isStopped() && flash[0x10001] == 1 && cpu->Fetch<true>(0x800) == 0x0301,
+            "execution after NOR rewrite");
+}
+
 void CheckInterrupt() {
     auto cpu = std::make_unique<Machine>();
     auto& board = cpu->board;
@@ -179,6 +211,7 @@ int main(int argc, char** argv) try {
 #ifdef ALPHA_UNICORN
     Require(argc == 1, "expected no arguments or MODEL FOLDER SESSION");
     CheckNeoDisplay();
+    CheckFlashRewrite();
     CheckInterrupt();
 #else
     Require(argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--loop"),

@@ -56,18 +56,26 @@ struct Machine::Engine {
     unsigned long long blocks = 0, polls = 0, interrupts = 0, starts = 0;
     unsigned long long stops = 0, traps = 0, activeCycles = 0, firstStop = 0;
 
-    // Flash programming routines are copied to the stack. In virtual
-    // TLB mode a guest store can leave an old translation at that address.
-    // Check only executing RAM bytes, since the stack itself keeps changing.
-    std::vector<u8> translatedRam;
+    // Flash workers run on the stack and can move their caller in NOR.
+    // Virtual TLB data writes go through a different mapping from fetches,
+    // so Unicorn may still have translations for the old code in either.
+    std::vector<u8> translatedRam, translatedFlash;
 
     bool Stale(u32 pc, unsigned size) {
-        if(pc >= board.ram.size()) return false;
-        if(translatedRam.empty()) translatedRam = board.ram;
-        size = std::min<unsigned>(size, board.ram.size() - pc);
-        if(!std::memcmp(translatedRam.data() + pc, board.ram.data() + pc, size))
+        bool flash = pc >= Flash;
+        auto& image = flash ? board.flash : board.ram;
+        auto& shadow = flash ? translatedFlash : translatedRam;
+        u32 offset = flash ? pc - Flash : pc;
+        if(offset >= image.size()) return false;
+        if(shadow.empty()) {
+            // NOR cannot change before the first command on the flash bus.
+            if(flash) return false;
+            shadow = image;
+        }
+        size = std::min<unsigned>(size, image.size() - offset);
+        if(!std::memcmp(shadow.data() + offset, image.data() + offset, size))
             return false;
-        std::memcpy(translatedRam.data() + pc, board.ram.data() + pc, size);
+        std::memcpy(shadow.data() + offset, image.data() + offset, size);
         Change(pc, size);
         return true;
     }
@@ -267,6 +275,8 @@ struct Machine::Engine {
         port.ObserveClock(offset);
         auto& bus = port.engine->machine;
         u32 address = port.base + offset;
+        if(port.base == Flash && port.engine->translatedFlash.empty())
+            port.engine->translatedFlash = port.engine->board.flash;
         value = port.engine->Observe(true, address, size, value);
         if(size == 1) bus.Store<false>(address, value);
         else if(size == 2) bus.Store<true>(address, value);
@@ -317,7 +327,11 @@ struct Machine::Engine {
 
     bool Poll() {
         ++polls;
-        return board.ticks >= deadline || Level();
+        if(board.ticks >= deadline) return true;
+        // Long NOR operations hold IPL 7 with a timer pending. Sample the
+        // mask without exiting translated execution or changing lazy flags.
+        auto level = Level();
+        return level && level > ((TapStatus() >> 8) & 7);
     }
 
     // Diagnostic baseline. Charge a fixed average per opcode and sample
