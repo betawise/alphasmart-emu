@@ -600,12 +600,15 @@ The desktop continues to use the ordinary machine.
 | --- | --- | --- |
 | Run to an absolute 32768 Hz deadline or a PC | `board.run(tick, pc1, pc2)` | `cpu.run(tick, [pc1, pc2])` |
 | Begin observing stack writes | `board.stack(first, last)` | `cpu.begin_stack(first, last)` |
-| Finish and return the minimum SP | `board.stack()` | `cpu.end_stack()` |
+| Finish and return the stack low-water address | `board.stack()` | `cpu.end_stack()` |
 | Arm a read or write stop | `board.watch(write, first, last)` | `cpu.watch(write, first, last)` |
 | Disarm and retrieve the last run's first hit | `board.watch()` | `cpu.end_watch()` |
 
 Ranges are inclusive byte addresses. There is one monitor and one watch
-per CPU. The monitor samples SP at entry and on overlapping guest writes.
+per CPU. The monitor takes the minimum of SP at entry, SP on overlapping
+guest writes and the first in-range byte of each write. This includes
+predecrement saves before A7 updates. Restrict the range to the stack,
+since unrelated writes in it also count.
 It does not detect stack adjustments that never write. A watch finishes
 the instruction before returning. A hit contains the aligned bus address,
 data and byte-enable mask. No hit returns no Lua values or Python `None`.

@@ -13,6 +13,15 @@ local function program(...)
     board.register("PC", 0x1000)
 end
 
+-- Run the same push/pop twice without rewriting or invalidating its code.
+-- The second run must observe a store translated before the first probe.
+program(0x2f00, 0x221f, 0x60fe)
+board.run(20)
+board.register("PC", 0x1000)
+board.stack(0x2f000, 0x2ffff)
+board.run(40)
+assert(board.stack() == 0x2fffc, "late stack hook on cached code")
+
 -- MOVEQ #7,D0 / MOVE.L D0,-(SP) / MOVE.L (SP)+,D1 / BRA.S *
 program(0x7007, 0x2f00, 0x221f, 0x60fe)
 board.run(100, 0x1002, 0x1006)

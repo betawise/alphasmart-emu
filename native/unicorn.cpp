@@ -115,6 +115,7 @@ struct Machine::Engine {
     };
     std::deque<Execution> executions;
     u32 changedFirst = UINT32_MAX, changedEnd = 0;
+    bool hasWriteHook = false, refreshStores = false;
     std::optional<u32> executing;
     std::vector<uint64_t> breaks;
     bool paused = false;
@@ -125,7 +126,12 @@ struct Machine::Engine {
     }
 
     void Refresh() {
-        if(changedEnd) {
+        if(refreshStores) {
+            Check(uc_ctl_flush_tb(cpu));
+            refreshStores = false;
+            changedFirst = UINT32_MAX;
+            changedEnd = 0;
+        } else if(changedEnd) {
             Check(uc_ctl_remove_cache(cpu, uint64_t(changedFirst), uint64_t(changedEnd)));
             changedFirst = UINT32_MAX;
             changedEnd = 0;
@@ -183,6 +189,13 @@ struct Machine::Engine {
     void AddProbe(bool write, u32 first, u32 last) {
         for(const auto& prior : ranges) {
             if(write == prior.write && first >= prior.first && last <= prior.last) return;
+        }
+        // Blocks translated before the first write hook omit its checks.
+        // Store instructions may be anywhere, including ROM. Recompile
+        // once at the next safe engine boundary, outside the current tap.
+        if(write && !hasWriteHook) {
+            hasWriteHook = true;
+            refreshStores = starts != 0;
         }
         auto& range = ranges.emplace_back(this, write, first, last);
         uc_hook hook;

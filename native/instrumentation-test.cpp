@@ -32,6 +32,28 @@ int main() {
     cpu->Run(100, {}, poll);
     Require(cpu->hit && !cpu->hit->write && cpu->getD(1) == 7, "read watch");
     Require(cpu->lowestSP == 0x2fffc && cpu->getSP() == 0x30000, "stack low water");
+    // No subsequent write can reveal the newly committed SP.
+    cpu->Memory(0x1100, 32, 0x48e70108); // MOVEM.L D7/A4,-(A7)
+    cpu->Memory(0x1104, 16, 0x60fe);
+    cpu->Resume(0x1100);
+    cpu->BeginStack(0x2f000, 0x2ffff);
+    constexpr u32 afterSave[] = {0x1104};
+    cpu->Run(cpu->board.ticks + 100, afterSave, poll);
+    Require(cpu->getSP() == 0x2fff8 && cpu->lowestSP == cpu->getSP(),
+            "MOVEM predecrement destination");
+
+    cpu->BeginStack(0x2f001, 0x2ffff);
+    cpu->write8(0x2f000, 0);
+    Require(cpu->lowestSP == 0x2fff8, "excluded byte");
+    cpu->write8(0x2f003, 0);
+    Require(cpu->lowestSP == 0x2f003, "odd byte destination");
+    cpu->write16(0x2f000, 0);
+    Require(cpu->lowestSP == 0x2f001, "partial word overlap");
+    cpu->BeginStack(0x2f000, 0x2ffff);
+    cpu->setSP(0x2f100);
+    cpu->write8(0x2f200, 0);
+    Require(cpu->lowestSP == 0x2f100, "reserved frame below destination");
+
     cpu->Watch(true, 0x2001, 0x2001);
     cpu->write8(0x2000, 17);
     Require(!cpu->hit, "wrong byte lane");

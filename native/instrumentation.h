@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "machine.h"
+#include <algorithm>
 #include <exception>
 #include <functional>
 #include <optional>
@@ -85,8 +86,12 @@ struct Instrumented : Machine {
     virtual u16 Dispatch(bool, u32, u16 data, u16) const { return data; }
 
     u16 Notify(bool write, u32 address, u16 data, u16 mask) const {
-        if(write && stack && stack->Covers(address, mask))
-            lowestSP = std::min(lowestSP, getSP());
+        if(write && stack && stack->Covers(address, mask)) {
+            // MOVEM can publish the write before updating A7. Count the
+            // first in-range byte as well as SP, including the low lane.
+            const u32 destination = std::max(stack->first, address + (mask == 0xff));
+            lowestSP = std::min(lowestSP, std::min(getSP(), destination));
+        }
         if(watched[write][(address >> 8) & 65535] && !callbackError) {
             inTap = true;
             writeTap = write;
