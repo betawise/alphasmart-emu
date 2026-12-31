@@ -584,6 +584,13 @@ an instruction. With no PC arguments the loop skips address comparisons.
 An early stop can be at the initial PC. Check the full guest predicate
 and advance past that point before waiting for the same address again.
 
+A Lua write tap can call `board.pause()` to return from `board.run`
+at the next safe boundary after the store (an instruction on Moira,
+a translated block on Unicorn). Read flash with `board.storage(false)`
+and battery-backed RAM with `board.storage(true)` there, outside the tap.
+Call `board.run` again with the original deadline to finish the frame.
+These byte strings are restart inputs. They omit CPU and peripheral state.
+
 The test runner also accepts the original Neo's 2 MiB bottom-boot flash
 and the [ISP1161 device port](board/legacy-usb.h) for single-buffer control,
 bulk and interrupt transfers. This support is limited to the exercised

@@ -65,4 +65,19 @@ if board.on_execute then
     board.run(180)
     assert(calls == 1 and board.register("D1") == 9, "execution-only callback")
 end
+-- Pause at the first store and observe committed RAM before the next
+-- block runs. Continue to the same deadline without changing PC.
+assert(not pcall(board.pause))
+program(0x31fc, 0x1234, 0x2000, 0x6002, 0x4e71, 0x31fc, 0x5678, 0x2000, 0x60fe)
+local captured = false
+board.tap(true, 0x2000, 0x2001, function()
+    if not captured then
+        captured = true
+        board.pause()
+    end
+end)
+local deadline = board.run() + 100
+assert(board.run(deadline) < deadline and captured)
+assert(string.unpack(">I2", board.storage(true), 0x2001) == 0x1234)
+assert(board.run(deadline) >= deadline and board.memory(0x2000, 16) == 0x5678)
 print("Lua instrumentation passed")

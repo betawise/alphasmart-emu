@@ -238,7 +238,20 @@ static int Key(lua_State* L) {
     return 0;
 }
 
+// Return from Run after the tapped bus operation commits. Both CPU
+// adapters already honor exited at their next safe execution boundary.
+static bool pauseRequested = false;
+
+static int Pause(lua_State* L) {
+    if(!cpu.inTap || !cpu.writeTap || cpu.exited)
+        return luaL_error(L, "pause requires a running write tap");
+    pauseRequested = true;
+    cpu.exited = true;
+    return 0;
+}
+
 static int Exit(lua_State*) {
+    pauseRequested = false;
     cpu.exited = true;
     return 0;
 }
@@ -274,6 +287,10 @@ static int Run(lua_State* L) {
     } else {
         cpu.Run(target, {}, Poll);
     }
+    if(pauseRequested) {
+        pauseRequested = false;
+        cpu.exited = false;
+    }
     lua_pushinteger(L,board.ticks);
     return 1;
 }
@@ -283,7 +300,7 @@ int main(int argc,char** argv) try {
     std::unique_ptr<lua_State,decltype(&lua_close)> state(luaL_newstate(),lua_close);
     auto L = cpu.lua = state.get();
     luaL_openlibs(L);
-    const luaL_Reg api[] = {{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"register",Register},{"memory",Memory},
+    const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"register",Register},{"memory",Memory},
         {"pixel",Pixel},{"display",Display},{"tap",Tap},{"key",Key},{"stack",Stack},{"watch",Watch},{"run",Run},{nullptr,nullptr}};
     luaL_newlib(L,api);
 #ifdef ALPHA_UNICORN

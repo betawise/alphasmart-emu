@@ -475,3 +475,37 @@ blocks, took two interrupts, and produced identical flash. The profiler
 attributed 28.3 s of the two-job Unicorn suite to compaction limits across
 all models and 73.7 s on Moira. Those samples split elapsed time between
 concurrent jobs.
+
+### Archive interruption profiles
+
+Run `tests/filemanager/archive/run.py` once with default arguments and
+once with `--compressed` under the same environment as the board suite.
+For the independent baseline use the BetaWise compatibility script at
+703fcd2 with the same executables. For the shared run use the updated
+script with `board.pause`. Both modes run the installed backup code,
+restart every interrupted image separately, then remove RAM and repeat
+the cold scan. A single `--case` still exits at the selected write.
+
+One-job elapsed seconds on the development host, including both models
+and the Python drivers, with the applets already built.
+
+| Runner | Raw independent | Raw shared | Compressed independent | Compressed shared |
+| --- | ---: | ---: | ---: | ---: |
+| Unicorn | 81.00 | 22.68 | 53.55 | 20.13 |
+| Moira | 145.97 | 39.88 | 100.63 | 35.76 |
+
+Each comparison matched all 32 PASS lines. In a separate Unicorn replay
+all 24 cut images matched their isolated NOR bytes. RAM matched outside
+the test's reserved area. Isolated exits overwrite the helper instruction
+with a loop. The two AS3000 compressed signature cuts also differed by
+41 bytes in the reserved stack area. These measurements cover recovery
+from persisted storage, not resuming a running CPU from a saved state.
+
+The direct install driver already waits for each 256-byte write to
+return. Removing an extra frame before each chunk and the final command
+saved 4,097 frames for a 1 MiB Neo upload. Removing the NOR tap along with
+the wait slowed two paired Unicorn append trials. Final
+one-job runs of all eight direct cases took 87.38 s on Unicorn and
+148.03 s on Moira. Host load varied. Four immediate USB retries before
+backoff increased packet traffic with little benefit, so the packet
+retry policy stayed unchanged.
