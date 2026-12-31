@@ -1,5 +1,10 @@
 # Unicorn on BetaWise arithmetic and board memory
 
+Historical measurements; the backend remains experimental. Current builds
+keep Moira as the default and expose optional Unicorn targets when configured
+with `UNICORN_ROOT`. The board implementation is not part of routine
+integration or acceptance.
+
 Keep the current Moira runner for the single smoke test. Unicorn 2.1.4
 benefits from reusing translated code across many calls. The current
 suite invokes the function once. The [AS3000](#as3000-board-prototype) and [Neo](#neo-board-prototype) comparisons

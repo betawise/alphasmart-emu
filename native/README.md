@@ -304,9 +304,12 @@ were outside this test.
 ### Experimental Unicorn comparison
 
 The [Unicorn board prototype](benchmarks/unicorn.md#as3000-board-prototype)
-runs Neo and AS3000 firmware headlessly, with optional interrupt batching.
-The desktop and normal test runners still use Moira. Unicorn is a separate
-GPLv2 dependency for the experimental executables only. See the
+remains an optional experiment, excluded from default builds. Set
+`UNICORN_ROOT` to a Unicorn 2.1.4 package to enable its targets. CMake's
+`ALPHA_LUA=ON` option builds the Lua test-runner frontend; the CPU backend is
+selected separately. Build `alpha-lua-unicorn`, then either set
+`ALPHA_RUNNER=/absolute/path/to/alpha-lua-unicorn` for the BetaWise launcher
+or use its `EMU=unicorn` target. Moira remains the default. See the
 [instruction exposure study](benchmarks/cpu-comparison.md#which-differences-matter-to-applets)
 and [loopback tests](benchmarks/unicorn.md#shared-usb-transport).
 
@@ -563,11 +566,6 @@ Build the headless [runner](lua.cpp) with `-DALPHA_LUA=ON` and the
 instead of using a system development package. `-DALPHA_DESKTOP=OFF`
 removes the wxWidgets requirement. Lua is never linked into the desktop.
 
-With `UNICORN_ROOT` set, the same build also provides
-[`alpha-lua-unicorn`](benchmarks/unicorn.md#lua-applet-tests). Both runners
-use the same Lua binding and board. CPU selection happens at build time.
-Use Moira for instruction timing, watchpoints and integration checks.
-
 `alpha-lua script.lua [args...]` runs trusted local scripts with standard
 Lua libraries. The process owns one disposable machine. The `board` table
 provides register and bus access, read/write taps, switch contacts, controller
@@ -585,8 +583,7 @@ An early stop can be at the initial PC. Check the full guest predicate
 and advance past that point before waiting for the same address again.
 
 A Lua write tap can call `board.pause()` to return from `board.run`
-at the next safe boundary after the store (an instruction on Moira,
-a translated block on Unicorn). Read flash with `board.storage(false)`
+after the instruction that performed the store. Read flash with `board.storage(false)`
 and battery-backed RAM with `board.storage(true)` there, outside the tap.
 Call `board.run` again with the original deadline to finish the frame.
 These byte strings are restart inputs. They omit CPU and peripheral state.
