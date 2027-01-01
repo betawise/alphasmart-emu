@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--startup-applet", type=Path)
     parser.add_argument("--usb", action="store_true", help="also run neotools document and Calculator round trips")
     parser.add_argument("--printer", action="store_true", help="also qualify direct USB printing on Neo and Neo2")
+    parser.add_argument("--flash-boundary", action="store_true", help="upload Calculator into each model's last contiguous slot")
     args = parser.parse_args()
     scratch = HERE / "build"
     scratch.mkdir(exist_ok=True)
@@ -41,6 +42,8 @@ def main():
             command = [args.acceptance.resolve(), model, folder]
             printer = args.printer and model != "3000"
             subprocess.run(command, cwd=root, check=True, timeout=120)
+            if args.flash_boundary:
+                subprocess.run([*command, "--flash-boundary"], cwd=root, check=True, timeout=120)
             if printer:
                 subprocess.run([*command, "--printer"], cwd=root, check=True, timeout=120)
             if args.wasm:

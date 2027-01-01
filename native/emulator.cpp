@@ -94,6 +94,10 @@ void Emulator::Reset() {
 void Emulator::AddApplet(const Bytes& applet, const Progress& progress) {
     if(applet.size() < 0x84 + 4) throw std::runtime_error("Incomplete SmartApplet header");
     auto& board = state->cpu.board;
+    if(!NeoUsbDriverMatches(Device(), board.flash))
+        throw std::runtime_error("Loaded SmallROM selects a USB driver for a different Neo model");
+    if(IsNeo(Device()) && IdentifyNeoSystem(board.flash) != NeoSystem::V315)
+        throw std::runtime_error("Manager installation requires Neo System 3.15");
     // Validate the package and directory without touching the live session.
     auto pos = AppletPosition(Device(), board.flash, applet);
     Media media{Device(), board.flash, board.ez.font, state->identity};
@@ -143,7 +147,10 @@ Board& Emulator::Hardware() { return state->cpu.board; }
 void Emulator::Disconnect() { Hardware().Disconnect(); }
 void Emulator::AttachPrinter(bool attached) {
     if(!IsNeo(Device())) throw std::runtime_error("USB printing requires Neo or Neo2");
-    Hardware().usb.AttachPrinter(attached);
+    auto& board = Hardware();
+    if(attached && !NeoUsbDriverMatches(Device(), board.flash))
+        throw std::runtime_error("Loaded SmallROM selects a USB driver for a different Neo model");
+    board.usb.AttachPrinter(attached);
 }
 bool Emulator::PrinterAttached() const {
     return state->cpu.board.usb.printer.Attached();

@@ -275,6 +275,8 @@ class Desktop final : public wxFrame {
                 if(id == Pause) SetStatusText(GetMenuBar()->IsChecked(Pause) ? "Paused" : "Running");
             }
         } catch(const std::exception& e) {
+            if(machine && event.GetId() == AttachPrinter)
+                GetMenuBar()->Check(AttachPrinter, machine->PrinterAttached());
             wxMessageBox(wxString::FromUTF8(e.what()), AppTitle, wxOK | wxICON_ERROR, this);
         }
         last = Clock::now();

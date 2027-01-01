@@ -238,6 +238,11 @@ The script creates and removes private disposable fixtures under `build/`.
 `--printer` compares stock AlphaWord's complete PCL output on both Neos,
 including native reconnect, restart and applet installation. WASM also
 checks that the 3000 rejects printer attachment.
+`--flash-boundary` exercises a real firmware Calculator upload into each
+model's final contiguous applet slot, rejects an oversized package, and
+checks the protected tail and restart. For a private earlier Neo System
+3.2, 3.4, 3.7 or 3.8 SC pair, `acceptance MODEL DIR --earlier-boot` checks
+HID confirmation of the battery and restart dialogs and the updater handoff.
 Add `--startup-applet FILE` for a universal package not already in the
 AlphaWord-only flash to exercise saved-session WASM installation on all three.
 

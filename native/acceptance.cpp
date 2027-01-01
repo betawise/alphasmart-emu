@@ -38,18 +38,50 @@ bool Glyphs(const Emulator& machine, const Media& media, std::string_view text,
             int row = 0, int column = 0) {
     auto frame = machine.Frame();
     bool neo = IsNeo(machine.Device());
+    unsigned font = 0x4a38e;
+    if(neo) {
+        switch(IdentifyNeoSystem(media.flash)) {
+        case NeoSystem::V32: font = 0x1eef30; break;
+        case NeoSystem::V34: font = 0x43228; break;
+        case NeoSystem::V37: font = 0x46474; break;
+        case NeoSystem::V38SC: font = 0x49a30; break;
+        default: break;
+        }
+    }
     for(size_t i=0; i<text.size(); ++i) {
         unsigned code = text[i];
         for(unsigned y=0; y<(neo ? 16 : 8); ++y) {
             for(unsigned x=0; x<(neo ? 6 : 5); ++x) {
                 unsigned bit = neo
-                    ? media.flash[0x4a38e + code*12+y/8*6+x] >> (y%8)
+                    ? media.flash[font + code*12+y/8*6+x] >> (y%8)
                     : media.font[code*16+y] >> (4-x);
                 if(frame[(row*(neo ? 16 : 9)+y)*machine.Width()+(column+i)*6+x] != (bit&1)) return false;
             }
         }
     }
     return true;
+}
+
+void CheckEarlierBoot(Model model, const std::filesystem::path& folder) {
+    auto media = ReadMedia(model, folder);
+    auto system = IdentifyNeoSystem(media.flash);
+    Require(IsNeo(model) && system != NeoSystem::Unknown && system != NeoSystem::V315,
+            "Earlier boot test needs a recognized pre-3.15 Neo System");
+    Emulator device(media);
+    auto dialog = [&](std::string_view text) {
+        // The battery dialogs use the stock face in the bottom row.
+        for(unsigned column = 0; column + text.size() <= 44; ++column)
+            if(Glyphs(device, media, text, 3, column)) return true;
+        return false;
+    };
+    Until(device, "earlier firmware battery dialog", [&] { return dialog("(Y for "); });
+    Tap(device, 28);
+    Until(device, "earlier firmware restart dialog", [&] { return dialog("Press the enter"); });
+    Tap(device, 40);
+    Until(device, "earlier firmware updater after restart", [&] {
+        return Glyphs(device, media, "Attempting to enter the Updater Mode.", 0, 2);
+    });
+    std::cout << ModelId(model) << " earlier firmware battery dialogs, HID and updater handoff passed\n";
 }
 
 void CheckPrinter(Emulator& machine, const Media& media, const Bytes& calculator) {
@@ -180,8 +212,23 @@ void Benchmark(Model model, const std::filesystem::path& folder,
 }
 
 void Exercise(Model model, const std::filesystem::path& folder, unsigned port, bool reopen, bool install,
-              bool fixture, bool bootFrames = false, bool printer = false) {
+              bool fixture, bool bootFrames = false, bool printer = false, bool flashBoundary = false) {
     auto media = ReadMedia(model, folder);
+    Bytes boundaryApplet;
+    if(flashBoundary) {
+        boundaryApplet = ReadFile(folder / "calculator.os3kapp");
+        auto padding = boundaryApplet;
+        // Reserve the existing directory up to the last contiguous slot. The
+        // real Manager must program the unmodified Calculator into that slot.
+        padding[20] = 0x7f;
+        padding[21] = 0xfe;
+        size_t start = AppletPosition(model, media.flash, padding);
+        size_t end = AppletWritableEnd(model, media.flash) - boundaryApplet.size();
+        padding.resize(end - start, 255);
+        for(unsigned i = 0; i < 4; ++i) padding[4+i] = padding.size() >> (24-8*i);
+        std::copy(boundaryApplet.end()-4, boundaryApplet.end(), padding.end()-4);
+        std::copy(padding.begin(), padding.end(), media.flash.begin()+start);
+    }
     Emulator device(media);
     bool neo = IsNeo(model);
     size_t document = neo ? 0x1529c : 0x4758;
@@ -253,9 +300,41 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
     });
     if(bootFrames) {
         capture(restored);
+        if(!NeoUsbDriverMatches(model, media.flash)) {
+            auto savedSession = restored.Save();
+            bool rejected = false;
+            try { restored.AttachPrinter(true); }
+            catch(const std::runtime_error& e) {
+                rejected = std::string_view(e.what()).find("different Neo model") != std::string_view::npos;
+            }
+            Require(rejected && restored.Save() == savedSession, "mismatched USB driver accepted");
+        }
         return;
     }
     auto calculator = folder / "calculator.os3kapp";
+    if(flashBoundary) {
+        auto original = restored.Save();
+        size_t end = AppletWritableEnd(model, media.flash);
+        size_t lastSlot = end - boundaryApplet.size();
+        Require(AppletPosition(model, media.flash, boundaryApplet) == lastSlot,
+                "incorrect boundary fixture placement");
+        auto oversized = boundaryApplet;
+        oversized.insert(oversized.end()-4, 2, 0xff);
+        for(unsigned i = 0; i < 4; ++i) oversized[4+i] = oversized.size() >> (24-8*i);
+        bool rejected = false;
+        try { restored.AddApplet(oversized); }
+        catch(const std::runtime_error&) { rejected = true; }
+        Require(rejected && restored.Save() == original, "oversized install changed the session");
+        restored.AddApplet(boundaryApplet);
+        auto installed = restored.Save();
+        size_t flash = 12 + restored.Ram().size();
+        Require(std::equal(boundaryApplet.begin(), boundaryApplet.end(), installed.begin()+flash+lastSlot) &&
+                std::equal(original.begin()+flash+end, original.end(), installed.begin()+flash+end),
+                "boundary upload placement or protected flash mismatch");
+        CheckCalculator(model, folder, installed);
+        std::cout << ModelId(model) << " Manager final contiguous slot passed\n";
+        return;
+    }
     if(printer) {
         Require(neo, "USB printer acceptance requires Neo or Neo2");
         CheckPrinter(restored, media, ReadFile(calculator));
@@ -389,8 +468,18 @@ int main(int argc, char** argv) try {
     bool calculator = argc == 5 && std::string_view(argv[3]) == "--calculator";
     bool benchmark = argc == 5 && std::string_view(argv[3]) == "--benchmark";
     Require(argc==3 || argc==4 || install || reopen || calculator || benchmark,
-            "usage: acceptance Neo|Neo2|3000 DIR [--printer | --boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | --calculator SESSION | --benchmark SESSION]");
+            "usage: acceptance Neo|Neo2|3000 DIR [--earlier-boot | --flash-boundary | --printer | "
+            "--boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | "
+            "--calculator SESSION | --benchmark SESSION]");
     auto device = ParseModel(argv[1]);
+    if(argc == 4 && std::string_view(argv[3]) == "--earlier-boot") {
+        CheckEarlierBoot(device, argv[2]);
+        return 0;
+    }
+    if(argc == 4 && std::string_view(argv[3]) == "--flash-boundary") {
+        Exercise(device, argv[2], 0, false, false, false, false, false, true);
+        return 0;
+    }
     if(argc == 4 && std::string_view(argv[3]) == "--printer") {
         Exercise(device, argv[2], 0, false, false, false, false, true);
         return 0;

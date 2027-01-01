@@ -24,20 +24,47 @@ Model ParseModel(std::string_view id) {
     throw std::invalid_argument("Expected model Neo, Neo2 or 3000");
 }
 
+NeoSystem IdentifyNeoSystem(const Bytes& flash) {
+    struct Build { unsigned base; std::string_view date; NeoSystem system; };
+    constexpr Build builds[] = {
+        {0x1c0000, "Mar 20 2006, 12:12:10", NeoSystem::V32},
+        {0x10000, "Sep 06 2007, 11:13:31", NeoSystem::V34},
+        {0x10000, "Oct 16 2008, 16:38:33", NeoSystem::V37},
+        {0x10000, "Jun 15 2009, 14:37:31", NeoSystem::V38SC},
+        {0x10000, "Jul 11 2013, 09:44:53", NeoSystem::V315}
+    };
+    const std::string_view bytes(reinterpret_cast<const char*>(flash.data()), flash.size());
+    for(const auto& build : builds)
+        if(bytes.size() > build.base + 0x30 && bytes.substr(build.base+6,12) == "System 3 Neo" &&
+           bytes.substr(build.base+0x19,build.date.size()) == build.date) return build.system;
+    return NeoSystem::Unknown;
+}
+
+bool NeoUsbDriverMatches(Model model, const Bytes& flash) {
+    if(!IsNeo(model) || IdentifyNeoSystem(flash) != NeoSystem::V315) return true;
+    // System 3.15 chooses the 1763 at decimal SmallROM revision 14.
+    bool isp1763 = unsigned(flash[0x414])*10 + flash[0x415] >= 14;
+    return (model == Model::Neo2) == isp1763;
+}
+
 size_t AppletCeiling(Model model, const Bytes& flash) {
     if(flash.size() != FlashSize(model)) throw std::runtime_error("Wrong flash geometry");
     if(!IsNeo(model)) return 0xc0000;
+    if(IdentifyNeoSystem(flash) == NeoSystem::V32) return 0x1c0000;
     // Match System 3.15 at $417094: on <=2 MiB boards, a zero
     // SmallROM revision tens byte reserves the final 64 KiB.
     return flash.size() <= 0x200000 && !flash[0x414] ? 0x1f0000 : flash.size();
 }
 
+size_t AppletWritableEnd(Model model, const Bytes& flash) {
+    // The update package's compatibility segment begins at $5ffc00.
+    return std::min(AppletCeiling(model, flash), size_t(0x1ffc00));
+}
+
 size_t AppletPosition(Model model, const Bytes& flash, const Bytes& applet) {
     bool neo = IsNeo(model);
     size_t pos = neo ? 0x70000 : 0x8000;
-    // The update package's compatibility segment at $5ffc00 is not
-    // free applet space, even when the native ceiling extends beyond it.
-    size_t end = std::min(AppletCeiling(model, flash), size_t(0x1ffc00));
+    size_t end = AppletWritableEnd(model, flash);
     auto valid = [](const uint8_t* p, size_t available) {
         if(available < 26 || be32(p) != 0xc0ffeead) return false;
         auto size = be32(p + 4);
@@ -86,8 +113,11 @@ Media Assemble(Model model, const Bytes& small, const Bytes& system,
         flash.assign(FlashSize(model), 255);
         std::copy(small.begin(), small.end(), flash.begin());
 
-        // The first 1 KiB transfer includes the directory itself. Each entry
-        // describes logical bytes, followed by padding to the next transfer.
+        // Packaged systems normally pad each segment to 1 KiB. The earlier
+        // high-flash layout ends with a compact secondary marker and trailer.
+        bool compact = system.size() == 0x40018 && be32(&system[0x50]) == 0x5c0000 &&
+                       be32(&system[0x54]) == 0x40000 && be32(&system[0x58]) == 0x406000 &&
+                       be32(&system[0x5c]) == 0x14 && !be32(&system[0x60]) && !be32(&system[0x64]);
         size_t consumed = 0;
         for(size_t entry = 0x50; ; entry += 8) {
             if(entry == 0x70) throw std::runtime_error("Unterminated segment directory");
@@ -97,7 +127,7 @@ Media Assemble(Model model, const Bytes& small, const Bytes& system,
             unsigned dest = address - base;
             if(!count || dest < small.size() || dest >= limit || count > limit - dest)
                 throw std::runtime_error("Invalid Neo segment range");
-            unsigned padded = (count + 1023) & ~1023u;
+            unsigned padded = compact ? count : (count + 1023) & ~1023u;
             if(padded > limit - dest || padded > system.size() - consumed)
                 throw std::runtime_error("Incomplete Neo transfer");
             std::copy_n(system.begin()+consumed, padded, flash.begin()+dest);

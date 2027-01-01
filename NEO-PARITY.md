@@ -48,7 +48,7 @@ Offline injection also preserves the updater's compatibility segment at
 | Initial applet placement | Uses capacity and the loaded SmallROM revision, bounded by the compatibility segment. Boundary tests cover both revisions on both capacities. |
 | Desktop | Offers all three hardware profiles and `--model ID --firmware DIR`; old `--neo` retains its Neo2 meaning. |
 | Browser | Offers three independent storage profiles and canonical bundle IDs. Either known Neo SmallROM is accepted for either Neo. Old Neo browser storage belongs to Neo2. |
-| Firmware revisions | HID lookup offsets are fixed to Neo System 3.15. Prepared-image tests using raw matrix contacts do not establish HID support on earlier systems. |
+| Firmware revisions | Native assembly and HID table selection recognize System 3.2, 3.4, 3.7, 3.8 SC, and 3.15. Earlier fixtures pass the battery dialogs with HID and reach the updater screen after restart; their normal editor and Manager workflows remain unqualified. |
 
 The desktop firmware loader and Node WASM check also accept MAME's original
 `smallos3kneorom-2005.os3kos` filename as a fallback.
@@ -107,8 +107,13 @@ The three-model implementation is exercised by
   Moira-installed Calculator sessions on all three models and verifies
   `123-45 = 78` in each guest.
 - Neo with newer SmallROM and Neo2 with original SmallROM pass offline boot,
-  glyph, native ceiling and saved-document checks. USB on these mixed pairs
-  is not qualified: the selected firmware driver may not match the hardware.
+  glyph, native ceiling and saved-document checks. System 3.15 selects the
+  ISP1763 driver at SmallROM revision 14; mismatched pairs report an error
+  when attaching a virtual printer or installing through Manager.
+- Private-ROM Manager uploads reach the final contiguous writable slot on
+  all three factory profiles. Oversized uploads leave the session unchanged,
+  the protected flash tail is byte-for-byte intact, and Calculator runs
+  after reopening.
 - Chromium passes three-model first boot with the default bundles, Hello
   World exact glyphs, complete canvas/board pixel equality, and save/reopen.
   Neo2 and 3000 also pass old-key firmware/session migration; hashing verifies
@@ -144,11 +149,8 @@ three-model differential browser comparison is claimed.
 2. Compare Neo-family UART/SIR fixtures and exercise stock firmware beaming.
    USB printing is resolved for this parity effort by the stock AlphaWord
    acceptance on both models; the MAME print comparison is optional.
-3. Extend firmware revision coverage beyond the pinned systems, including
-   HID tables, boot transitions and failure reporting for mismatched USB drivers.
-4. Extend full-flash Manager and MAME differential acceptance. The current
-   boundary test checks offline placement, not a firmware upload to every
-   last-byte boundary.
+3. Qualify earlier systems beyond the battery and updater handoff, and
+   compare the final-slot Manager fixture on the reference backend.
 5. Run the full relevant BetaWise ROM gate before claiming parity.
 
 MAME names belong at compatibility boundaries, not in the new model API.

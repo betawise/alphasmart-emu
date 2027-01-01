@@ -26,6 +26,10 @@ std::string_view ModelId(Model model);
 Model ParseModel(std::string_view id);
 // The System 3.15 native ceiling depends on capacity and the loaded SmallROM.
 size_t AppletCeiling(Model model, const Bytes& flash);
+size_t AppletWritableEnd(Model model, const Bytes& flash);
+enum class NeoSystem { Unknown, V32, V34, V37, V38SC, V315 };
+NeoSystem IdentifyNeoSystem(const Bytes& flash);
+bool NeoUsbDriverMatches(Model model, const Bytes& flash);
 
 struct Media {
     Model model;

@@ -5,8 +5,7 @@
 #include <bit>
 
 namespace standalone {
-// System 3.15 and 3.01 each supply the scan-code and HID translation
-// tables. Decode at boot so the emulator carries no ROM key tables.
+// Decode the selected firmware's scan-code and HID tables at boot.
 struct Keyboard {
     std::array<uint8_t,257> switchFor{};
     std::array<uint8_t,16> rows{};
@@ -20,10 +19,21 @@ struct Keyboard {
         switchFor.fill(255);
         unsigned matrix = classic ? 0xea49c : 0x4c37b;
         unsigned codes = classic ? 0xea04a : 0x4c32a;
+        unsigned stride = 1;
+        if(!classic) {
+            switch(IdentifyNeoSystem(flash)) {
+            case NeoSystem::V32: matrix = 0x1f0ea2; codes = 0x1f0a50; break;
+            case NeoSystem::V34: matrix = 0x451b9; codes = 0x45168; break;
+            case NeoSystem::V37: matrix = 0x48405; codes = 0x483b4; break;
+            case NeoSystem::V38SC: matrix = 0x4c69a; codes = 0x4c5aa; stride = 3; break;
+            case NeoSystem::V315: break;
+            case NeoSystem::Unknown: return;
+            }
+        }
         for(unsigned contact = 0; contact < 128; ++contact) {
             unsigned id = flash.at(matrix + contact);
             if(id >= 81) continue;
-            unsigned usage = flash.at(codes + id);
+            unsigned usage = flash.at(codes + id*stride);
             if(!classic && id == 42) usage = 256; // Send
             if(usage && usage != 255) switchFor[usage] = contact;
         }
