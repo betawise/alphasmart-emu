@@ -10,7 +10,7 @@ From the MAME repository directory, after building `mame`, run:
 python3 /path/to/alphasmart-emu/devices/st7565/st7565test.py --rompath /path/to/roms
 ```
 
-The ROM directory must contain user-supplied `asneo` ROMs. Validation used the
+The ROM directory must contain user-supplied `asmaneo2` ROMs. Validation used the
 July 2013 Neo system ROM. The runner creates temporary configuration and NVRAM
 directories, runs the debugger-backed parallel-bus suite (67 checks), and then
 runs the firmware pixel/raster suite. It fails on a missing success marker,

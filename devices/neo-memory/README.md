@@ -11,7 +11,7 @@ From the workspace root, build both drivers and run:
 make -C mame -j2 SUBTARGET=mame \
   SOURCES=src/mame/skeleton/alphasneo.cpp,src/mame/skeleton/alphasma3k.cpp
 work=$(mktemp -d)
-SDL_VIDEODRIVER=dummy mame/mame asneo -rompath /path/to/private/roms \
+SDL_VIDEODRIVER=dummy mame/mame asmaneo2 -rompath /path/to/private/roms \
   -video none -sound none -nothrottle -seconds_to_run 8 \
   -nvram_directory "$work/nvram" -cfg_directory "$work/cfg" \
   -autoboot_delay 0 \

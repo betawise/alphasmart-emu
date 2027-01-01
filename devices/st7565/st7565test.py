@@ -28,7 +28,7 @@ def main():
                            ("../neo-memory/low-ram.lua", "PASS low Fxxx SRAM")]:
         temporary = output / Path(script).stem
         temporary.mkdir()
-        command = [str(executable), "asneo", "-rompath", rompath,
+        command = [str(executable), "asmaneo2", "-rompath", rompath,
                    "-video", "none", "-sound", "none", "-nothrottle",
                    "-seconds_to_run", "30", "-inipath", str(temporary),
                    "-cfg_directory", str(temporary), "-nvram_directory", str(temporary),

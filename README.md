@@ -112,7 +112,7 @@ make -C "$MAME_SOURCE_ROOT" -j2 SUBTARGET=mame \
   SOURCES=src/mame/skeleton/alphasneo.cpp,src/mame/skeleton/alphasma3k.cpp
 ```
 
-The emulator runners use the sibling `mame/mame` directly for both `asneo`
+The emulator runners use the sibling `mame/mame` directly for both `asmaneo2`
 and `asma3k`. No separate checkout, executable name or `PATH` search is needed.
 
 ## Shared DragonBall compatibility
@@ -150,7 +150,7 @@ firmware enumeration, Linux VHCI attachment, or physical hardware behavior.
 
 ## ST7565R / Neo LCD integration
 
-Build a MAME checkout with the ST7565R device and `asneo` driver:
+Build a MAME checkout with the ST7565R device and `asmaneo2` driver:
 
 ```bash
 make -C "$MAME_SOURCE_ROOT" -j2 SUBTARGET=mame \
@@ -160,7 +160,7 @@ python3 devices/st7565/st7565test.py \
   --output /tmp/st7565-run-001
 ```
 
-The ROM directory must contain the `asneo` files expected by that build.
+The ROM directory must contain the `asmaneo2` files expected by that build.
 The firmware suite was qualified with the July 2013 Neo system ROM. It uses
 native firmware LCD operations, not Betawise applets. The parallel-bus suite
 checks device handlers, reset, RAM boundaries, command parameters, save states,

@@ -30,7 +30,7 @@ hardware oracle.
 
 ## Original LCD RAM regression
 
-Provide the original private applet as well as the normal MAME `asneo` ROMs:
+Provide the original private applet as well as the normal MAME `asmaneo2` ROMs:
 
 ```sh
 python3 devices/st7565/control-panel.py \
@@ -42,7 +42,7 @@ python3 devices/st7565/control-panel.py \
 Alternatively, add `--control-panel /path/to/ControlPanel.OS3KApp` to
 `devices/st7565/st7565test.py` to run it after the existing two LCD suites.
 The ROM directory follows MAME layout: for example,
-`/path/to/private/roms/asneo/os3kneorom.os3kos`. Output directories must be new.
+`/path/to/private/roms/asmaneo2/os3kneorom.os3kos`. Output directories must be new.
 The optional input never changes the default firmware-free runner's requirements.
 
 The runner rejects images other than the 27,412-byte Control Panel with SHA-256

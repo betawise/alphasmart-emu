@@ -25,7 +25,7 @@ Build the existing single target, then run with original private ROM packages:
 ```sh
 make -C mame -j1 SUBTARGET=neodiag SOURCES=src/mame/skeleton/alphasneo.cpp \
   NOWERROR=1 OPTIMIZE=0 PRECOMPILE=0 REGENIE=1
-mame/neodiag asneo -rompath /path/to/roms -video none -sound none -nothrottle \
+mame/neodiag asmaneo2 -rompath /path/to/roms -video none -sound none -nothrottle \
   -nvram_directory /tmp/neo-low-ram/nvram -cfg_directory /tmp/neo-low-ram/cfg \
   -autoboot_delay 0 -autoboot_script asneo-emu/tests/low-ram.lua -seconds_to_run 8
 ```
