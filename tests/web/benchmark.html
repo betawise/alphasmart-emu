@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <meta charset="utf-8">
 <title>Disposable web acceptance</title>
-<label>Model <select id="model"><option>neo</option><option>as3000</option></select></label>
+<label>Model <select id="model"><option>Neo2</option><option>Neo</option><option>3000</option></select></label>
 <label>Backend <select id="backend"><option>mame</option><option>moira</option></select></label>
 <label>Private RAM and flash fixtures <input id="fixtures" type="file" multiple></label>
 <p>Use a separate test origin. Successful runs overwrite this origin's saved sessions.</p>
@@ -12,13 +12,14 @@
 <pre id="result"></pre>
 <script type="module">
 import {firmwareCache} from "/firmware-cache.js";
+import {models, sessionKeys} from "/models.js";
 const byId = id => document.getElementById(id);
 const output = line => { byId("result").textContent += `${line}\n`; };
 const assert = (value, message) => { if (!value) throw Error(message); };
 const lua = `
 local machine = manager.machine
 local mem = machine.devices[":maincpu"].spaces.program
-local neo = machine.system.name == "asmaneo2"
+local neo = machine.system.name ~= "asma3k"
 local doc = neo and 0x1529c or 0x4758
 local port = machine.ioport.ports[neo and ":ROW10" or ":COL.10"]
 local key
@@ -48,7 +49,7 @@ emu.register_frame_done(function()
         end
     end
 end)`;
-async function saveLegacy(key, files) {
+async function saveLegacy(model, key, files) {
     const db = await new Promise((resolve, reject) => {
         const r = indexedDB.open("betawise-alphasmart-emu", 2);
         r.onsuccess = () => resolve(r.result);
@@ -57,8 +58,8 @@ async function saveLegacy(key, files) {
     try {
         await new Promise((resolve, reject) => {
             const tx = db.transaction("nvram", "readwrite");
+            for (const name of sessionKeys(model)) tx.objectStore("nvram").delete(name);
             tx.objectStore("nvram").put(files, key);
-            tx.objectStore("nvram").delete(`${key}:moira-v1`);
             tx.oncomplete = resolve;
             tx.onabort = () => reject(tx.error);
         });
@@ -66,17 +67,19 @@ async function saveLegacy(key, files) {
 }
 byId("run").onclick = async () => {
     byId("run").disabled = true;
-    const model = byId("model").value, neo = model === "neo";
-    const key = neo ? "asneo" : "asma3k";
+    const model = byId("model").value, neo = model !== "3000";
+    const profile = models[model];
+    const key = profile.legacy[0];
+    const mameSystem = {Neo: "asmaneo", Neo2: "asmaneo2", "3000": "asma3k"}[model];
     const backend = byId("backend").value;
     try {
         assert(byId("disposable").checked, "Confirm that this origin is disposable");
         const files = Object.fromEntries(await Promise.all([...byId("fixtures").files]
             .map(async f => [f.name, new Uint8Array(await f.arrayBuffer())])));
         if (files.editor) {
-            const ramSize = neo ? 0x80000 : 0x40000;
+            const ramSize = profile.ramSize;
             assert(new TextDecoder().decode(files.editor.subarray(0,4)) === "ASM1" &&
-                files.editor.length === 12+ramSize+(neo ? 0x400000 : 0x100000),
+                files.editor.length === 12+ramSize+profile.flashSize,
                 "Wrong ASM1 editor geometry");
             files.ram = files.editor.slice(12,12+ramSize);
             files.flash = files.editor.slice(12+ramSize);
@@ -84,7 +87,7 @@ byId("run").onclick = async () => {
                 [files.ram[i],files.ram[i+1]] = [files.ram[i+1],files.ram[i]];
         }
         assert(files.ram && files.flash, "Select the private ram and flash fixture files");
-        const roms = await firmwareCache(key, "get");
+        const roms = await firmwareCache(model, "get");
         assert(roms, "First cache this model's firmware in the disposable launcher");
         let memory, initialized, verified = false;
         let uncapped = false;
@@ -127,7 +130,7 @@ byId("run").onclick = async () => {
         const finish = async () => {
             const wallMs = performance.now() - initialized;
             const raw = backend === "mame"
-                ? mameNames.map(name => Module.FS.readFile(`/nvram/${neo ? "asmaneo2" : "asma3k"}/${name}`))
+                ? mameNames.map(name => Module.FS.readFile(`/nvram/${mameSystem}/${name}`))
                 : [Module.FS.readFile("/ram"), Module.FS.readFile("/flash")];
             const ram = raw[0].slice();
             if (!neo) for (let i = 0; i < ram.length; i += 2)
@@ -137,7 +140,7 @@ byId("run").onclick = async () => {
             for (let i = 0; i < 32; ++i) assert(ram[document+i] === expected[i], "Final document mismatch");
             assert(ram[document+32] === 0xa7, "Missing document terminator");
             assert(verified, "Missing guest-side keystroke verification");
-            await saveLegacy(key, Object.fromEntries(names.map((name, i) => [name, raw[i]])));
+            await saveLegacy(model, key, Object.fromEntries(names.map((name, i) => [name, raw[i]])));
             const metric = {model, backend, initializedMs: initialized-start,
                 guestSeconds:31, wallMs, capacity:31000/wallMs,
                 heapBytes:memory.buffer.byteLength, status:"passed"};
@@ -146,15 +149,16 @@ byId("run").onclick = async () => {
             output(`PASS ${JSON.stringify(metric)}`);
         };
         if (backend === "mame") {
-            options.arguments = [neo ? "asmaneo2" : "asma3k", "-noreadconfig",
+            options.arguments = [mameSystem, "-noreadconfig",
                 "-rompath", "/roms", "-nvram_directory", "/nvram", "-window",
                 "-video", "soft", "-sound", "none", "-skip_gameinfo", "-nothrottle",
                 "-seconds_to_run", "32", "-autoboot_delay", "0", "-autoboot_script", "/benchmark.lua"];
             options.preRun = [() => {
-                const fs = Module.FS, machine = neo ? "asmaneo2" : "asma3k";
+                const fs = Module.FS, machine = mameSystem;
                 fs.mkdirTree(`/roms/${machine}`);
                 fs.mkdirTree(`/nvram/${machine}`);
-                for (const [name, bytes] of roms) fs.writeFile(`/roms/${machine}/${name}`, bytes);
+                for (const [name, bytes] of roms)
+                    fs.writeFile(`/roms/${machine}/${model === "Neo" && name.startsWith("small") ? "smallos3kneorom-2005.os3kos" : name}`, bytes);
                 fs.writeFile(`/nvram/${machine}/${mameNames[0]}`, files.ram);
                 fs.writeFile(`/nvram/${machine}/${mameNames[1]}`, files.flash);
                 fs.writeFile("/benchmark.lua", lua);
@@ -174,7 +178,7 @@ byId("run").onclick = async () => {
             Module.FS.writeFile("/ram", files.ram);
             Module.FS.writeFile("/flash", files.flash);
             const check = result => assert(result, Module.UTF8ToString(Module._alpha_error()));
-            check(Module._alpha_start(!neo, 1, 0));
+            check(Module._alpha_start(profile.wasmId, 1, 0));
             canvas.width = Module._alpha_width();
             canvas.height = Module._alpha_height();
             const ctx = canvas.getContext("2d"), image = ctx.createImageData(canvas.width, canvas.height);

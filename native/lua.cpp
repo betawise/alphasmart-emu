@@ -46,8 +46,12 @@ static Probe cpu;
 static auto& board = cpu.board;
 
 static int Load(lua_State* L) {
-    auto classic = lua_toboolean(L,1);
-    Media media{classic ? Model::AS3000 : Model::Neo, {}, {}, 0};
+    // String IDs are the public API. Retain the old bool/arg9 calling
+    // convention only for the MAME-compatibility adapter.
+    auto model = lua_type(L,1) == LUA_TSTRING ? ParseModel(lua_tostring(L,1))
+        : lua_toboolean(L,1) ? Model::AS3000 : lua_toboolean(L,9) ? Model::Neo : Model::Neo2;
+    bool classic = !IsNeo(model);
+    Media media{model, {}, {}, 0};
     if(lua_isstring(L,2)) {
         media.flash = ReadFile(lua_tostring(L,2));
         if(lua_isstring(L,6)) {
@@ -60,7 +64,7 @@ static int Load(lua_State* L) {
                          ReadFile(luaL_checkstring(L,5)), lua_isstring(L,6) ? ReadFile(lua_tostring(L,6)) : Bytes{},
                          classic ? ReadFile(luaL_checkstring(L,7)) : Bytes{});
     }
-    if(media.flash.size() != (classic ? 0x100000 : lua_toboolean(L,9) ? 0x200000 : 0x400000)) return luaL_error(L,"flash geometry");
+    if(media.flash.size() != FlashSize(media.model)) return luaL_error(L,"flash geometry");
     if(lua_isstring(L,3)) {
         Storage storage{media.flash,ReadFile(lua_tostring(L,3))};
         if(classic && storage.ram.size()==0x40000)
@@ -87,6 +91,7 @@ static int Reset(lua_State* L) {
     if(!board.classic || cpu.inTap || board.ez.d11.vbus)
         return luaL_error(L, "reset requires an offline AS3000 at a frame boundary");
     Board fresh;
+    fresh.model = Model::AS3000;
     fresh.classic = true;
     fresh.ram = std::move(board.ram);
     fresh.flash = std::move(board.flash);

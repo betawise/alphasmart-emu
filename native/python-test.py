@@ -5,14 +5,14 @@ import struct
 import sys
 
 sys.path.insert(0, sys.argv[1])
-from alpha_board import Neo
+from alpha_board import Board, Neo
 
 
-def machine():
-    image = bytearray(0x400000)
+def machine(model="Neo2"):
+    image = bytearray(0x200000 if model == "Neo" else 0x400000)
     struct.pack_into('>II', image, 0, 0x30000, 0x400100)
     struct.pack_into('>HHHH', image, 0x100, 0x7007, 0x2f00, 0x221f, 0x60fe)
-    return Neo(bytes(image))
+    return Board(bytes(image), model)
 
 
 cpu = machine()
@@ -31,6 +31,15 @@ assert cpu.end_watch() is not None and cpu.register('D1') == 5
 assert cpu.register('SP') == 0x30000
 assert len(cpu.display()) == 2390
 assert cpu.run(10) >= 10
+assert Neo is Board
+assert machine("Neo").run(100) >= 100
+assert len(Neo(bytes(0x400000)).ram(0, 4)) == 4
+try:
+    Board(bytes(0x200000), "Neo2")
+except ValueError:
+    pass
+else:
+    raise AssertionError("cross-model geometry accepted")
 try:
     cpu.ram(0x7ffff, 2)
 except IndexError:

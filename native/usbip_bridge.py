@@ -134,8 +134,9 @@ class DesktopExport(usbip.Export):
 
 
 async def run(model, socket, port):
+    from model_ids import model_id
     host = '127.0.0.1'
-    if model == 'neo':
+    if model_id(model) != '3000':
         peer = asyncio.get_running_loop().create_future()
 
         def accept(reader, writer):
@@ -181,8 +182,9 @@ async def run(model, socket, port):
 
 
 if __name__ == '__main__':
+    from model_ids import MODELS, model_id
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('model', choices=('neo', 'as3000'))
+    parser.add_argument('model', type=model_id, choices=MODELS)
     parser.add_argument('--socket', type=int, default=13240)
     parser.add_argument('--port', type=int, default=3240)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')

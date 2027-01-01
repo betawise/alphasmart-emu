@@ -1,6 +1,7 @@
 import {firmwareCache, openSessionCache} from "./firmware-cache.js";
 import {importNeoManager} from "./manager-import.js";
 import {runBrowser} from "./browser-runtime.js";
+import {models} from "./models.js";
 
 // Keep the loader and its WASM payload on the same cache revision.
 function buildAsset(name) {
@@ -10,17 +11,7 @@ function buildAsset(name) {
 }
 
 const byId = id => document.getElementById(id);
-const roms = {
-    asneo: [
-        ["smallos3kneorom.os3kos", "78a3bcbb81773335f69c8964ff8a114e0d7712cf"],
-        ["os3kneorom.os3kos", "30ebd3be9da12186b8f8146b251f0e21b95e74ad"],
-    ],
-    asma3k: [
-        ["smallos3krom.os3kos", "8c3e631e877b85f453f05905036735c89404a308"],
-        ["os3krom.os3kos", "7d800836ca69479b9bb05612d138f9c10428a262"],
-        ["ks0066_f05.bin", "0196e871584ee5d370856e7307c0f9d1466e3e51"],
-    ],
-};
+const roms = Object.fromEntries(Object.entries(models).map(([id, profile]) => [id, profile.roms]));
 
 const cachedFirmware = new Map();
 const romInputs = ["small", "system", "lcd"];
@@ -35,7 +26,7 @@ const form = byId("launch");
 const restart = byId("restart");
 
 const saveSession = byId("save-session");
-const nvramFiles = {asneo: ["ramnv", "flashnv"], asma3k: ["nvram", "flash"]};
+const nvramFiles = Object.fromEntries(Object.entries(models).map(([id, profile]) => [id, profile.files]));
 
 function hasLooseSelection(machine) {
     return roms[machine].some((_, index) => byId(romInputs[index]).files.length > 0);
@@ -45,7 +36,7 @@ function updateLabels() {
     const machine = byId("machine").value;
     byId("small-name").textContent = roms[machine][0][0];
     byId("system-name").textContent = roms[machine][1][0];
-    const neo = machine === "asneo";
+    const neo = machine !== "3000";
     const installerSelected = neo && byId("manager").files.length > 0;
     byId("manager-label").hidden = !neo;
     byId("manager-help").hidden = !neo;
@@ -66,7 +57,8 @@ function updateLabels() {
     remember.disabled = !storageAvailable;
     forget.hidden = !cached;
     byId("flash-label").hidden = !neo;
-    byId("lcd-label").hidden = machine !== "asma3k";
+    byId("flash-size").textContent = models[machine].flashSize / 0x100000;
+    byId("lcd-label").hidden = machine !== "3000";
     byId("lcd").required = !neo && needsLoose;
 }
 function updateCacheControls() {
@@ -77,7 +69,7 @@ function updateCacheControls() {
     updateLabels();
 }
 model.addEventListener("change", () => {
-    loose.open = model.value === "asma3k";
+    loose.open = model.value === "3000";
     for (const id of romInputs)
         byId(id).value = "";
     updateCacheControls();
@@ -91,7 +83,7 @@ updateLabels();
 async function verifyRom(bytes, [name, expectedHash], source) {
     const digest = await crypto.subtle.digest("SHA-1", bytes);
     const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    if (hash !== expectedHash)
+    if (!(Array.isArray(expectedHash) ? expectedHash : [expectedHash]).includes(hash))
         throw new Error(`${source} does not match the driver’s ${name}.`);
     return [name, bytes];
 }
@@ -107,7 +99,9 @@ async function loadSavedFirmware() {
                     verifyRom(saved[index][1], rom, "Saved firmware")));
                 cachedFirmware.set(machine, files);
             } catch {
-                await firmwareCache(machine, "delete");
+                // Never discard a legacy cache merely because this version
+                // cannot use it. Explicit Forget is the destructive action.
+                continue;
             }
         }
     } catch {
@@ -165,7 +159,7 @@ resetSession.addEventListener("click", async () => {
             }
         };
         if (navigator.locks) {
-            await navigator.locks.request(`alphasmart-emu:${machine}`, {ifAvailable: true}, async lock => {
+            await navigator.locks.request(`alphasmart-emu:${models[machine].lockId}`, {ifAvailable: true}, async lock => {
                 if (!lock)
                     throw new Error("Close the emulator for this model in the other tab first.");
                 await clearSavedSession();
@@ -200,8 +194,8 @@ byId("launch").addEventListener("submit", async event => {
     const machine = byId("machine").value;
     const shouldRemember = storageAvailable && remember.checked;
     const cachedRoms = cachedFirmware.get(machine);
-    const manager = machine === "asneo" && byId("manager").files[0];
-    const flashFile = machine === "asneo" && byId("flash").files[0];
+    const manager = machine !== "3000" && byId("manager").files[0];
+    const flashFile = machine !== "3000" && byId("flash").files[0];
     const appletFile = byId("applet").files[0];
     let files, flash, applet;
     try {
@@ -220,8 +214,8 @@ byId("launch").addEventListener("submit", async event => {
             }));
         }
         if (flashFile) {
-            if (flashFile.size !== 0x400000)
-                throw new Error("The Neo flash image must be exactly 4 MiB.");
+            if (flashFile.size !== models[machine].flashSize)
+                throw new Error(`The ${machine} flash image must be exactly ${models[machine].flashSize / 0x100000} MiB.`);
             flash = new Uint8Array(await flashFile.arrayBuffer());
         }
         if (appletFile)
@@ -256,7 +250,7 @@ byId("launch").addEventListener("submit", async event => {
     if (!persistenceMessage && navigator.locks) {
         try {
             await new Promise((resolve, reject) => {
-                navigator.locks.request(`alphasmart-emu:${machine}`, {ifAvailable: true}, lock => {
+                navigator.locks.request(`alphasmart-emu:${models[machine].lockId}`, {ifAvailable: true}, lock => {
                     if (!lock)
                         persistenceMessage = "Temporary session. This model is open in another tab.";
                     resolve();
@@ -368,7 +362,7 @@ byId("launch").addEventListener("submit", async event => {
         }],
         onBoardReady() {
             const wasm = window.Module;
-            if (!wasm._alpha_start(machine === "asma3k", !!savedSession, !!flash)) {
+            if (!wasm._alpha_start(models[machine].wasmId, !!savedSession, !!flash)) {
                 this.onAbort(wasm.UTF8ToString(wasm._alpha_error()));
                 return;
             }
@@ -384,7 +378,7 @@ byId("launch").addEventListener("submit", async event => {
                 speed.textContent = "No speed samples received";
             }, 5000);
             canvas.focus();
-            runBrowser(wasm, canvas, machine === "asneo",
+            runBrowser(wasm, canvas, machine !== "3000",
                 ratio => this.onSpeed(ratio, false), reason => this.onAbort(reason));
         },
         onSpeed(ratio, paused) {

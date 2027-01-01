@@ -37,7 +37,7 @@ void Tap(Emulator& machine, unsigned key) {
 bool Glyphs(const Emulator& machine, const Media& media, std::string_view text,
             int row = 0, int column = 0) {
     auto frame = machine.Frame();
-    bool neo = machine.Device() == Model::Neo;
+    bool neo = IsNeo(machine.Device());
     for(size_t i=0; i<text.size(); ++i) {
         unsigned code = text[i];
         for(unsigned y=0; y<(neo ? 16 : 8); ++y) {
@@ -56,7 +56,7 @@ bool Glyphs(const Emulator& machine, const Media& media, std::string_view text,
 // missing or partially programmed flash must fail the test.
 void CheckCalculator(Model model, const std::filesystem::path& folder,
                      const Bytes& saved, Bytes* editor = nullptr) {
-    bool neo = model == Model::Neo;
+    bool neo = IsNeo(model);
     auto media = ReadMedia(model, folder);
     Emulator machine(media, saved);
     auto package = ReadFile(folder / "calculator.os3kapp");
@@ -121,7 +121,7 @@ void Benchmark(Model model, const std::filesystem::path& folder,
         uint64_t target = uint64_t(milliseconds) * 32768 / 1000;
         if(machine.Ticks() < target) machine.Run(target - machine.Ticks());
     };
-    const auto document = machine.Ram().subspan(model == Model::Neo ? 0x1529c : 0x4758);
+    const auto document = machine.Ram().subspan(IsNeo(model) ? 0x1529c : 0x4758);
     auto check = [&](unsigned count) {
         Require(document[0] == 'a' && document[1] == 'b' && document[2+count] == 0xa7 &&
                 std::all_of(document.begin()+2, document.begin()+2+count,
@@ -143,7 +143,7 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
               bool fixture, bool bootFrames = false) {
     auto media = ReadMedia(model, folder);
     Emulator device(media);
-    bool neo = model == Model::Neo;
+    bool neo = IsNeo(model);
     size_t document = neo ? 0x1529c : 0x4758;
     auto capture = [&](Emulator& current) {
         if(!bootFrames) return;
@@ -185,6 +185,10 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
         auto frame = device.Frame();
         return device.Ram()[document]==0xa7 && std::count(frame.begin(), frame.end(), 1)==40;
     });
+    if(neo) {
+        Require(be32(device.Ram().data() + 0xe8e) == 0x400000 + AppletCeiling(model, media.flash),
+                "native applet ceiling disagrees with SmallROM profile");
+    }
     capture(device);
     Tap(device, 4);
     Until(device, "first letter", [&] {
@@ -248,6 +252,11 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
         }
         restored.AddApplet(applet);
         auto installed = restored.Save();
+        if(model == Model::Neo && AppletCeiling(model, media.flash) == 0x1f0000) {
+            auto tail = 12 + RamSize(model) + 0x1f0000;
+            Require(std::equal(original.begin() + tail, original.end(), installed.begin() + tail),
+                    "Manager changed reserved flash tail");
+        }
         auto first = installed.begin() + 12 + restored.Ram().size();
         Require(std::search(first, installed.end(), applet.begin(), applet.end()) != installed.end(),
                 "calculator missing from saved flash");
@@ -273,7 +282,7 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
         });
         std::cout << "Calculator installed and document reopened" << std::endl;
     }
-    std::cout << (neo ? "Neo" : "AS3000") << " boot, editor, session and resume passed" << std::endl;
+    std::cout << ModelId(model) << " boot, editor, session and resume passed" << std::endl;
 #ifdef ALPHA_TCP
     if(port) {
         UsbSocket usb;
@@ -335,10 +344,8 @@ int main(int argc, char** argv) try {
     bool calculator = argc == 5 && std::string_view(argv[3]) == "--calculator";
     bool benchmark = argc == 5 && std::string_view(argv[3]) == "--benchmark";
     Require(argc==3 || argc==4 || install || reopen || calculator || benchmark,
-            "usage: acceptance neo|as3000 DIR [--boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | --calculator SESSION | --benchmark SESSION]");
-    std::string_view model(argv[1]);
-    Require(model=="neo" || model=="as3000", "unknown model");
-    auto device = model=="neo" ? Model::Neo : Model::AS3000;
+            "usage: acceptance Neo|Neo2|3000 DIR [--boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | --calculator SESSION | --benchmark SESSION]");
+    auto device = ParseModel(argv[1]);
     if(argc == 4 && std::string_view(argv[3]) == "--boot-frames") {
         Exercise(device, argv[2], 0, false, false, false, true);
         return 0;

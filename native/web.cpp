@@ -56,9 +56,11 @@ template<class Action> int Guard(Action action) {
 extern "C" {
 EMSCRIPTEN_KEEPALIVE const char* alpha_error() { return error.c_str(); }
 
-EMSCRIPTEN_KEEPALIVE int alpha_start(int classic, int saved, int suppliedFlash) {
+EMSCRIPTEN_KEEPALIVE int alpha_start(int id, int saved, int suppliedFlash) {
     return Guard([&] {
-        auto model = classic ? Model::AS3000 : Model::Neo;
+        if(id < 0 || id > 2) throw std::runtime_error("Unknown model");
+        auto model = static_cast<Model>(id);
+        bool classic = !IsNeo(model);
         auto media = Assemble(model, ReadFile("/small"), ReadFile("/system"), {},
                               classic ? ReadFile("/font") : Bytes{});
         Bytes session;
@@ -110,7 +112,7 @@ EMSCRIPTEN_KEEPALIVE const uint8_t* alpha_ram() { return machine->Ram().data(); 
 EMSCRIPTEN_KEEPALIVE int alpha_checkpoint() {
     return Guard([&] {
         auto storage = machine->Save();
-        size_t size = machine->Device() == Model::Neo ? 0x80000 : 0x40000;
+        size_t size = RamSize(machine->Device());
         Bytes ram(storage.begin() + 12, storage.begin() + 12 + size);
         if(machine->Device() == Model::AS3000)
             for(size_t i = 0; i < ram.size(); i += 2) std::swap(ram[i], ram[i+1]);

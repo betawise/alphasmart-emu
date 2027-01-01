@@ -18,8 +18,9 @@
     <form id="launch" class="setup">
       <label for="machine" class="field-label">Model</label>
       <select id="machine">
-        <option value="asneo">AlphaSmart Neo</option>
-        <option value="asma3k">AlphaSmart 3000</option>
+        <option value="Neo2">Neo2</option>
+        <option value="Neo">Neo</option>
+        <option value="3000">3000</option>
       </select>
 
       <fieldset>
@@ -63,7 +64,7 @@
           <label class="file-field">SmartApplet
             <input id="applet" type="file" accept=".os3kapp">
           </label>
-          <label id="flash-label" class="file-field">Neo flash image (4 MiB)
+          <label id="flash-label" class="file-field">Flash image (<span id="flash-size">4</span> MiB)
             <input id="flash" type="file" accept=".bin,.rom">
           </label>
           <button id="reset-session" type="button">Reset saved session</button>

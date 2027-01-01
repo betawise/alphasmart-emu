@@ -35,6 +35,7 @@ constexpr u32 Crystal = 32768;
 constexpr u32 WordSize = 0x1a0bc;
 
 struct Board {
+    Model model = Model::Neo2;
     Bytes ram = Bytes(0x80000);
     As3000 ez;
     bool classic = false;
@@ -54,6 +55,9 @@ struct Board {
     size_t Packet(std::span<const uint8_t> request, Bytes& response);
 
     void Load(const Media& media, const Storage* storage = nullptr) {
+        if(media.flash.size() != FlashSize(media.model))
+            throw std::runtime_error("Wrong flash geometry");
+        model = media.model;
         classic = media.model == Model::AS3000;
         ram.resize(classic ? 0x40000 : 0x80000);
         if(storage && (storage->ram.size() != ram.size() || storage->flash.size() != media.flash.size()))
@@ -61,7 +65,8 @@ struct Board {
         flash = storage ? storage->flash : media.flash;
         ez.font = media.font;
         if(storage) ram = storage->ram;
-        if(!classic && flash.size()==0x200000) usb.legacy.emplace();
+        usb = NeoUsb();
+        if(model == Model::Neo) usb.legacy.emplace();
         keys.Load(flash, classic);
         if(!classic || !storage) std::copy_n(flash.begin(), classic ? 1024 : 256, ram.begin());
     }

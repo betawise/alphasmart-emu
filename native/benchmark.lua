@@ -2,7 +2,7 @@
 -- Run in a disposable MAME directory using benchmark.py.
 local machine = manager.machine
 local mem = machine.devices[":maincpu"].spaces.program
-local neo = machine.system.name == "asmaneo2"
+local neo = machine.system.name ~= "asma3k"
 local doc = neo and 0x1529c or 0x4758
 local port = machine.ioport.ports[neo and ":ROW10" or ":COL.10"]
 local key

@@ -35,6 +35,8 @@ git apply "$work/browser.patch"
 mkdir -p "$work/site/dist"
 if [[ -n ${BETAWISE_APPLETS_ZIP:-} ]]; then
     python3 "$project/pack-applets.py" "$BETAWISE_APPLETS_ZIP" "$work/site/dist"
+    mv "$work/site/dist/Neo2.os3kbundle" "$work/site/dist/asneo.os3kbundle"
+    mv "$work/site/dist/3000.os3kbundle" "$work/site/dist/asma3k.os3kbundle"
 fi
 
 embuilder build sdl3 sdl3_ttf

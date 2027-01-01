@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dragonball.h"
 #include "flash.h"
+#include "machine.h"
+#include "emulator.h"
 #include <iostream>
 
 using namespace standalone;
@@ -100,7 +102,7 @@ void Packages() {
     put(0, 0xc0ffeead);
     put(4, app.size());
     put(app.size()-4, 0xcafefeed);
-    auto assemble = [&] { return Assemble(Model::Neo, loader, system, app); };
+    auto assemble = [&] { return Assemble(Model::Neo2, loader, system, app); };
     auto valid = assemble();
     Check(valid.flash[0x10006] == 'S' && valid.flash[0x103ff] == 0, "segment rounding");
     auto reject = [&] {
@@ -113,12 +115,70 @@ void Packages() {
     system.pop_back();
     reject();
 }
+
+void Models() {
+    for(auto model : {Model::Neo, Model::Neo2, Model::AS3000})
+        Check(ParseModel(ModelId(model)) == model, "model ID round trip");
+    Check(ParseModel("asneo") == Model::Neo2 && ParseModel("neo") == Model::Neo2,
+          "legacy Neo2 ID changed meaning");
+    Check(ParseModel("asmaneo") == Model::Neo, "legacy Neo ID");
+    for(auto model : {Model::Neo, Model::Neo2}) {
+        Bytes flash(FlashSize(model), 255);
+        for(unsigned revision : {0u, 1u}) {
+            flash[0x414] = revision;
+            Board board;
+            board.Load(Media{model, flash, {}, 123});
+            Check(board.usb.legacy.has_value() == (model == Model::Neo),
+                  "SmallROM changed the USB hardware");
+            auto media = Media{model, flash, {}, 123};
+            Emulator emulator(media);
+            auto saved = emulator.Save();
+            emulator.Reset();
+            Check(emulator.Device() == model && emulator.Save() == saved, "model reset/session");
+            media.model = model == Model::Neo ? Model::Neo2 : Model::Neo;
+            bool rejected = false;
+            try { Emulator other(media, saved); }
+            catch(const std::runtime_error&) { rejected = true; }
+            Check(rejected, "cross-model session accepted");
+        }
+        for(unsigned revision : {0u, 1u}) {
+            flash[0x414] = revision;
+            const size_t ceiling = model == Model::Neo && !revision ? 0x1f0000 : flash.size();
+            Check(AppletCeiling(model, flash) == ceiling, "SmallROM applet ceiling");
+            // Make an existing package fill the directory almost to the
+            // ceiling; the remaining candidate must not cross its boundary.
+            const size_t end = std::min(ceiling, size_t(0x1ffc00));
+            auto put = [](Bytes& bytes, size_t offset, uint32_t value) {
+                for(int i = 0; i < 4; ++i) bytes[offset+i] = value >> (24-i*8);
+            };
+            auto package = [&](size_t size, unsigned id) {
+                Bytes bytes(size, 0);
+                put(bytes, 0, 0xc0ffeead);
+                put(bytes, 4, size);
+                bytes[21] = id;
+                put(bytes, size-4, 0xcafefeed);
+                return bytes;
+            };
+            auto first = package(end - 0x70000 - 0x88, 1);
+            std::copy(first.begin(), first.end(), flash.begin() + 0x70000);
+            auto last = package(0x88, 2);
+            Check(AppletPosition(model, flash, last) == end - last.size(), "last applet slot");
+            auto tooBig = package(0x8a, 2);
+            bool rejected = false;
+            try { AppletPosition(model, flash, tooBig); }
+            catch(const std::runtime_error&) { rejected = true; }
+            Check(rejected, "applet crossed reserved flash boundary");
+            std::fill(flash.begin() + 0x70000, flash.begin() + end, 255);
+        }
+    }
+}
 }
 
 int main() try {
     Clocks();
     Nor();
     Packages();
+    Models();
     std::cout << "PASS DragonBall timers, RTC, NOR and segment mapping\n";
 } catch(const std::exception& error) {
     std::cerr << error.what() << '\n';

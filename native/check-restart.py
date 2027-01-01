@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from benchmark import prepare
+from model_ids import MODELS, model_id
 
 
 def replay(work, model, firmware, mame):
@@ -26,7 +27,7 @@ def replay(work, model, firmware, mame):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('acceptance', type=Path)
-    parser.add_argument('model', choices=('neo', 'as3000'))
+    parser.add_argument('model', type=model_id, choices=MODELS)
     parser.add_argument('firmware', type=Path)
     parser.add_argument('mame', type=Path)
     args = parser.parse_args()

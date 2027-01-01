@@ -69,7 +69,7 @@ struct Session {
     }
 
     void Boot(const char* path) {
-        board.Load(ReadMedia(Model::Neo, path));
+        board.Load(ReadMedia(Model::Neo2, path));
         cpu.setModel(CPUModel::M68000);
         cpu.reset();
         Require(cpu.getAddrMask() == 0xffffffff && cpu.getPC() == 0x40042a, "reset");

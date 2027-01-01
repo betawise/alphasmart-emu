@@ -7,10 +7,37 @@
 
 namespace standalone {
 
+std::string_view ModelId(Model model) {
+    switch(model) {
+    case Model::Neo: return "Neo";
+    case Model::Neo2: return "Neo2";
+    case Model::AS3000: return "3000";
+    }
+    throw std::invalid_argument("Unknown model");
+}
+
+Model ParseModel(std::string_view id) {
+    if(id == "Neo" || id == "asmaneo" || id == "asneo1") return Model::Neo;
+    // Lowercase neo historically selected the 4 MiB model.
+    if(id == "Neo2" || id == "neo" || id == "asmaneo2" || id == "asneo") return Model::Neo2;
+    if(id == "3000" || id == "as3000" || id == "asma3k") return Model::AS3000;
+    throw std::invalid_argument("Expected model Neo, Neo2 or 3000");
+}
+
+size_t AppletCeiling(Model model, const Bytes& flash) {
+    if(flash.size() != FlashSize(model)) throw std::runtime_error("Wrong flash geometry");
+    if(!IsNeo(model)) return 0xc0000;
+    // Match System 3.15 at $417094: on <=2 MiB boards, a zero
+    // SmallROM revision tens byte reserves the final 64 KiB.
+    return flash.size() <= 0x200000 && !flash[0x414] ? 0x1f0000 : flash.size();
+}
+
 size_t AppletPosition(Model model, const Bytes& flash, const Bytes& applet) {
-    bool neo = model == Model::Neo;
+    bool neo = IsNeo(model);
     size_t pos = neo ? 0x70000 : 0x8000;
-    size_t end = neo ? 0x1ffc00 : 0xc0000;
+    // The update package's compatibility segment at $5ffc00 is not
+    // free applet space, even when the native ceiling extends beyond it.
+    size_t end = std::min(AppletCeiling(model, flash), size_t(0x1ffc00));
     auto valid = [](const uint8_t* p, size_t available) {
         if(available < 26 || be32(p) != 0xc0ffeead) return false;
         auto size = be32(p + 4);
@@ -56,7 +83,7 @@ Media Assemble(Model model, const Bytes& small, const Bytes& system,
             throw std::runtime_error("Invalid Neo reset image");
         if(system.size() < 0x70 || std::string_view((const char*)system.data()+6, 12) != "System 3 Neo")
             throw std::runtime_error("Expected Neo System 3");
-        flash.assign(4 << 20, 255);
+        flash.assign(FlashSize(model), 255);
         std::copy(small.begin(), small.end(), flash.begin());
 
         // The first 1 KiB transfer includes the directory itself. Each entry

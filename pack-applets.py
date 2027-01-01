@@ -13,8 +13,10 @@ COMMON = (
     "MicroPython-extra.OS3KApp",
 )
 MODELS = {
-    "asma3k": (0x0B8000, COMMON),
-    "asneo": (0x18FC00, (*COMMON, "NeoFontTerminal.OS3KApp", "UCBLogo.OS3KApp")),
+    "3000": (0x0B8000, COMMON),
+    # The conservative Neo budget accommodates either supported SmallROM.
+    "Neo": (0x180000, (*COMMON, "NeoFontTerminal.OS3KApp", "UCBLogo.OS3KApp")),
+    "Neo2": (0x18FC00, (*COMMON, "NeoFontTerminal.OS3KApp", "UCBLogo.OS3KApp")),
 }
 
 
