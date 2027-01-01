@@ -80,9 +80,9 @@ local function step()
     if cpu.state.PC.value ~= done then return end
     assert(final and responded and cpu.state.D0.value & 255 == 0, "firmware discovery did not complete")
     local count = 0
+    local address = string.unpack(">I4", peer)
     for slot = 0, 5 do
-        local address = string.pack(">I4",mem:read_u32(devices + slot*6))
-        if address == peer or address == peer:reverse() then count = count + 1 end
+        if mem:read_u32(devices + slot*6) == address then count = count + 1 end
     end
     assert(count == 1, "firmware did not discover exactly one optical peer")
     print("PASS stock IrDA discovery")

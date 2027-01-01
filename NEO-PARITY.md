@@ -48,7 +48,7 @@ Offline injection also preserves the updater's compatibility segment at
 | Initial applet placement | Uses capacity and the loaded SmallROM revision, bounded by the compatibility segment. Boundary tests cover both revisions on both capacities. |
 | Desktop | Offers all three hardware profiles and `--model ID --firmware DIR`; old `--neo` retains its Neo2 meaning. |
 | Browser | Offers three independent storage profiles and canonical bundle IDs. Either known Neo SmallROM is accepted for either Neo. Old Neo browser storage belongs to Neo2. |
-| Firmware revisions | Native assembly and HID table selection recognize System 3.2, 3.4, 3.7, 3.8 SC, and 3.15. Earlier fixtures pass the battery dialogs with HID and reach the updater screen after restart; their normal editor and Manager workflows remain unqualified. |
+| Firmware revisions | Native assembly, applet placement and HID table selection recognize System 3.2, 3.4, 3.7, 3.8 SC, and 3.15. Earlier fixtures pass battery dialogs, AlphaWord typing and reopening a saved document with compatible applets. Earlier Manager workflows remain unqualified. |
 
 The desktop firmware loader and Node WASM check also accept MAME's original
 `smallos3kneorom-2005.os3kos` filename as a fallback.
@@ -72,7 +72,7 @@ the serial side of the UART is a board-level connection.
 | --- | --- | --- |
 | Neo2 direct USB printing | ISP1763 host scheduler and a mounted USB printer byte sink. A matching stock AlphaWord job was not obtained on the reference. | Firmware enumerates the modeled high-speed hub and sends split PTDs to the full-speed printer on port 2. |
 | Neo direct USB printing | MAME services the ISP1161 computer port and implements downstream ID/scratch probes. | ISP1161 root port and PIO ATL PTDs drive the shared full-speed printer directly. |
-| Neo/Neo2 internal UART and IrDA | Two DragonBall UARTs with mountable wired serial and optical SIR byte-stream peers. | Both UARTs have timed framing, FIFOs, interrupt routing and independent Lua byte-stream peers. Direct register tests exercise bidirectional NRZ and optical SIR. Firmware-to-firmware beaming and IR printing still need end-to-end checks. |
+| Neo/Neo2 internal UART and IrDA | Two DragonBall UARTs with mountable wired serial and optical SIR byte-stream peers. | Both UARTs have timed framing, FIFOs, interrupt routing and independent Lua byte-stream peers. [Shared fixtures](tests/serial/check.py) check both loopback paths against MAME and stock Moira IrLAP discovery with an independent peer. Full file beaming and IR printing remain unqualified. |
 | 3000 printing and infrared | The PDIUSBD11 computer connection is device-only; the current 3000 driver does not expose a serial/parallel printer sink or IR peer. | Separate hardware workflows beyond the current MAME reference; qualify with independent fixtures. |
 
 Neo2 RF printing is separate from direct USB and IrDA; RF remains out of scope.
@@ -106,6 +106,13 @@ The three-model implementation is exercised by
 - The [MAME restart check](native/check-restart.py) reopens disposable
   Moira-installed Calculator sessions on all three models and verifies
   `123-45 = 78` in each guest.
+- Shared fixtures pass Neo and Neo2 UART/IrDA loopback, ISP1161 updater
+  staging, and 3000 D11 GPIO and reset interrupts on MAME and Moira.
+  Neo2 AlphaWord fixtures also match both LCD controllers' full DDRAM
+  and flags for two independently specified lines of text.
+- Earlier AlphaWord fixtures pass native HID typing and a cold reopen on
+  Neo System 3.2, 3.4, 3.7 and 3.8 SC, with 3.7 and 3.8 SC also checked
+  on the Neo2 profile.
 - Neo with newer SmallROM and Neo2 with original SmallROM pass offline boot,
   glyph, native ceiling and saved-document checks. System 3.15 selects the
   ISP1763 driver at SmallROM revision 14; mismatched pairs report an error
@@ -146,12 +153,13 @@ three-model differential browser comparison is claimed.
 
 1. Extend the shared ISP1161 tests to allocation, double buffering,
    isochronous transfers and guest-visible transaction errors.
-2. Compare Neo-family UART/SIR fixtures and exercise stock firmware beaming.
-   USB printing is resolved for this parity effort by the stock AlphaWord
-   acceptance on both models; the MAME print comparison is optional.
-3. Qualify earlier systems beyond the battery and updater handoff, and
-   compare the final-slot Manager fixture on the reference backend.
-5. Run the full relevant BetaWise ROM gate before claiming parity.
+2. Exercise full stock firmware file beaming and IR printing. USB printing
+   is resolved for this parity effort by the stock AlphaWord acceptance on
+   both models; the MAME print comparison is optional.
+3. Qualify earlier systems' Manager workflows and compare the final-slot
+   Manager fixture on the reference backend.
+4. Qualify further system behavior where firmware depends on it, including
+   low-power clock gating and additional bus-fault sources.
 
 MAME names belong at compatibility boundaries, not in the new model API.
 In particular, existing browser `asneo` records describe Neo2, not Neo.
