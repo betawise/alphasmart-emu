@@ -71,7 +71,7 @@ unsigned Usage(int key, bool neo) {
 }
 
 enum { NeoFolder = wxID_HIGHEST+1, Neo2Folder, ClassicFolder, InstallFile, Restart,
-       Pause, Fast, AttachCable, Unplug, SaveCopy };
+       Pause, Fast, AttachCable, Unplug, SaveCopy, AttachPrinter, PrintKey, SavePrintout };
 
 class Desktop final : public wxFrame {
     wxTimer timer{this};
@@ -254,6 +254,24 @@ class Desktop final : public wxFrame {
                     if(port > 0) usb.Open(*machine, port);
                 }
                 if(id == Unplug) usb.Close(*machine);
+                if(id == AttachPrinter)
+                    machine->AttachPrinter(GetMenuBar()->IsChecked(AttachPrinter));
+                if(id == PrintKey) PressKey(66, false);
+                if(id == SavePrintout) {
+                    auto bytes = machine->PrinterOutput();
+                    if(bytes.empty()) {
+                        SetStatusText("No USB print output yet");
+                    } else {
+                        wxFileDialog choose(this, "Save USB printout", {}, "alphaword.prn",
+                                            "Print files|*.prn", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+                        if(choose.ShowModal() == wxID_OK) {
+                            wxTempFile file(choose.GetPath());
+                            if(!file.IsOpened() || !file.Write(bytes.data(), bytes.size()) || !file.Commit())
+                                throw std::runtime_error("Could not save USB printout");
+                            SetStatusText("Saved " + choose.GetPath());
+                        }
+                    }
+                }
                 if(id == Pause) SetStatusText(GetMenuBar()->IsChecked(Pause) ? "Paused" : "Running");
             }
         } catch(const std::exception& e) {
@@ -285,6 +303,10 @@ public:
         device->AppendSeparator();
         device->Append(AttachCable, "Attach USB socket...");
         device->Append(Unplug, "Disconnect USB");
+        device->AppendSeparator();
+        device->AppendCheckItem(AttachPrinter, "Connect USB printer");
+        device->Append(PrintKey, "Press Print key");
+        device->Append(SavePrintout, "Save USB printout...");
         bar->Append(device, "Device");
         auto help = new wxMenu;
         help->Append(wxID_ABOUT, "&About AlphaSmart Emulator");
@@ -350,6 +372,11 @@ public:
         for(int id : std::array<int, 4>{wxID_OPEN, wxID_SAVE, SaveCopy, InstallFile})
             menu->Enable(id, enabled);
         menu->EnableTop(1, enabled);
+        bool printers = enabled && IsNeo(machine->Device());
+        menu->Enable(AttachPrinter, printers);
+        menu->Enable(PrintKey, printers);
+        menu->Enable(SavePrintout, printers);
+        menu->Check(AttachPrinter, printers && machine->PrinterAttached());
     }
 
     void Open(Model model, const wxString& folder, wxString path, unsigned port = 0) {

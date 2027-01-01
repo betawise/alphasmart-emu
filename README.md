@@ -17,6 +17,15 @@ determines the native applet ceiling together with flash capacity, not the
 model name. Both known Neo SmallROMs can be selected on either Neo model;
 USB use requires firmware with a driver compatible with the selected chip.
 
+On Neo and Neo2, connect the virtual USB printer, open the document in
+AlphaWord, and press **Print** (F14 or **Press Print key**). In the desktop
+app, the controls are in **Device**. In the browser they are below the
+display. Use **Save USB printout** or **Download USB printout** to export
+the captured printer-language bytes as a `.prn` file. The export includes
+all jobs collected in the current emulator instance. Export before closing
+the desktop session or reloading the browser; printouts are separate from
+the saved device RAM and flash.
+
 ## Browser build
 
 The launcher compiles the native board implementation and pinned Moira core

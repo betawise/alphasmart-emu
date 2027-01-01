@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--wasm", type=Path)
     parser.add_argument("--startup-applet", type=Path)
     parser.add_argument("--usb", action="store_true", help="also run neotools document and Calculator round trips")
+    parser.add_argument("--printer", action="store_true", help="also qualify direct USB printing on Neo and Neo2")
     args = parser.parse_args()
     scratch = HERE / "build"
     scratch.mkdir(exist_ok=True)
@@ -37,9 +38,15 @@ def main():
         folders["3000"] = args.classic_firmware.resolve()
 
         for model, folder in folders.items():
-            subprocess.run([args.acceptance.resolve(), model, folder], cwd=root, check=True, timeout=120)
+            command = [args.acceptance.resolve(), model, folder]
+            printer = args.printer and model != "3000"
+            subprocess.run(command, cwd=root, check=True, timeout=120)
+            if printer:
+                subprocess.run([*command, "--printer"], cwd=root, check=True, timeout=120)
             if args.wasm:
                 command = ["node", HERE / "check-web.cjs", args.wasm.resolve(), model, folder]
+                if printer:
+                    command.append("--printer")
                 subprocess.run(command, cwd=root, check=True, timeout=120)
                 if args.startup_applet:
                     subprocess.run([*command, args.startup_applet.resolve()],

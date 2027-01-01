@@ -68,14 +68,25 @@ printing on IR-equipped units. Its USB port is for connecting to a computer,
 not hosting a printer. The Neo family does not expose a user serial jack;
 the serial side of the UART is a board-level connection.
 
-| Path | MAME reference | Moira and next acceptance |
+| Path | MAME reference | Moira coverage |
 | --- | --- | --- |
-| Neo2 direct USB printing | ISP1763 host scheduler and a mounted USB printer byte sink. | Port the host path and sink; print a known document and compare enumeration, status and job bytes. |
-| Neo direct USB printing | Original hardware supports it; the MAME Neo driver services the ISP1161 computer port and implements only downstream ID/scratch probes. | Needs a reference beyond the existing MAME board path: qualify ISP1161 host scheduling and printer traffic before claiming hardware support. |
+| Neo2 direct USB printing | ISP1763 host scheduler and a mounted USB printer byte sink. A matching stock AlphaWord job was not obtained on the reference. | Firmware enumerates the modeled high-speed hub and sends split PTDs to the full-speed printer on port 2. |
+| Neo direct USB printing | MAME services the ISP1161 computer port and implements downstream ID/scratch probes. | ISP1161 root port and PIO ATL PTDs drive the shared full-speed printer directly. |
 | Neo/Neo2 internal UART and IrDA | Two DragonBall UARTs with mountable wired serial and optical SIR byte-stream peers. | Only idle UART1 register behavior is implemented. Compare UART timing/FIFOs/IRQ and bidirectional SIR bytes first, then qualify firmware beaming and a separate IR printer peer. |
 | 3000 printing and infrared | The PDIUSBD11 computer connection is device-only; the current 3000 driver does not expose a serial/parallel printer sink or IR peer. | Separate hardware workflows beyond the current MAME reference; qualify with independent fixtures. |
 
 Neo2 RF printing is separate from direct USB and IrDA; RF remains out of scope.
+
+With System 3.15 and each model's matching SmallROM, native acceptance
+compares complete 50-byte AlphaWord PCL jobs on initial connection,
+reconnection, emulator restart and Manager applet installation. Node/WASM
+acceptance also compares the complete job through the browser's board API.
+Chromium exercises attach, the on-screen Print key and the `.prn` export
+on both models, verifying the full download payload.
+The printer implements the control and bulk OUT requests needed for this
+workflow. The controllers do not model general-purpose USB host behavior,
+including isochronous transfers or DMA; real printers and other firmware
+revisions have not been tested.
 
 ## Checks run
 
@@ -130,7 +141,8 @@ three-model differential browser comparison is claimed.
 
 1. Extend the shared ISP1161 tests to allocation, double buffering,
    isochronous transfers and guest-visible transaction errors.
-2. Qualify the Neo2 USB printer and Neo-family UART/SIR reference paths.
+2. Qualify the Neo-family UART/SIR reference paths and obtain an independent
+   USB print comparison.
 3. Extend firmware revision coverage beyond the pinned systems, including
    HID tables, boot transitions and failure reporting for mismatched USB drivers.
 4. Extend full-flash Manager and MAME differential acceptance. The current

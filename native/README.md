@@ -230,11 +230,14 @@ To exercise all three hardware profiles plus both mixed SmallROM boots:
 
 ```sh
 python3 -B check-models.py build/board-tests/acceptance "$NEO2_FIRMWARE" \
-  "$EARLY_SMALLROM" "$AS3000_FIRMWARE" --wasm build/web/alphasmartweb.js --usb
+  "$EARLY_SMALLROM" "$AS3000_FIRMWARE" --wasm build/web/alphasmartweb.js --usb --printer
 ```
 
 The two firmware directories need Calculator as well as AlphaWord.
 The script creates and removes private disposable fixtures under `build/`.
+`--printer` compares stock AlphaWord's complete PCL output on both Neos,
+including native reconnect, restart and applet installation. WASM also
+checks that the 3000 rejects printer attachment.
 Add `--startup-applet FILE` for a universal package not already in the
 AlphaWord-only flash to exercise saved-session WASM installation on all three.
 
@@ -617,6 +620,8 @@ and advance past that point before waiting for the same address again.
 A Lua write tap can call `board.pause()` to return from `board.run`
 after the instruction that performed the store. Read flash with `board.storage(false)`
 and battery-backed RAM with `board.storage(true)` there, outside the tap.
+On Neo and Neo2, `board.printer(true|false)` attaches or detaches the
+virtual printer. `board.printer()` returns the accumulated raw bytes.
 Call `board.run` again with the original deadline to finish the frame.
 These byte strings are restart inputs. They omit CPU and peripheral state.
 

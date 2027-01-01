@@ -19,7 +19,7 @@ export function keyUsage(code, neo) {
     return keys[code] || 0;
 }
 
-export function runBrowser(wasm, canvas, neo, report, fail) {
+export function runBrowser(wasm, canvas, neo, report, fail, printKey) {
     const width = wasm._alpha_width(), height = wasm._alpha_height();
     canvas.width = width;
     canvas.height = height;
@@ -27,14 +27,23 @@ export function runBrowser(wasm, canvas, neo, report, fail) {
     const image = context.createImageData(width, height);
     const pressed = new Map();
     let previous = performance.now(), guestTicks = 0, elapsed = 0, work = 0, fraction = 0, running = true;
+    function press(usage, held) {
+        if (!pressed.has(usage)) {
+            pressed.set(usage, {until: guestTicks + 2458, held});
+            wasm._alpha_key(usage, 1);
+        }
+    }
+    if (printKey) {
+        printKey.onclick = () => {
+            canvas.focus();
+            press(66, false);
+        };
+    }
     canvas.addEventListener("keydown", event => {
         const usage = keyUsage(event.code, neo);
         if (!usage) return;
         event.preventDefault();
-        if (!pressed.has(usage)) {
-            pressed.set(usage, {until: guestTicks + 2458, held: true});
-            wasm._alpha_key(usage, 1);
-        }
+        press(usage, true);
     });
     canvas.addEventListener("keyup", event => {
         const usage = keyUsage(event.code, neo);

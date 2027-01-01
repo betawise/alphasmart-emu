@@ -15,11 +15,15 @@ struct reply { handshake status; uint16_t size = 0; };
 }
 
 #include "legacy-usb.h"
+#include "usb-printer.h"
+#include "isp1161-host.h"
+#include "usb-print-hub.h"
+#include "isp1763-host.h"
 #include <optional>
 
 namespace standalone {
 // ISP1763A device port. The register interface and the cable exchange
-// ownership of complete packets. No host scheduling or printer is modeled.
+// ownership of complete packets. The downstream controllers share a printer.
 class NeoUsb {
     using Byte = uint8_t;
     using Word = uint16_t;
@@ -139,6 +143,9 @@ class NeoUsb {
 
 public:
     std::optional<LegacyUsb> legacy;
+    Isp1161Host legacyHost;
+    Isp1763Host host;
+    UsbPrinter printer;
     NeoUsb() {
         reg[0x2c/2] = 32;
         reg[0x70/2] = 0x6320;
@@ -150,16 +157,30 @@ public:
     }
     bool vbus() const { return legacy ? legacy->power : power; }
     bool controller_interrupt() const {
-        return (reg[6] & 8) && ((reg[10] & reg[12]) || (reg[11] & reg[13]));
+        if(legacy) return legacyHost.Interrupt();
+        return ((reg[6] & 8) && ((reg[10] & reg[12]) || (reg[11] & reg[13]))) ||
+               ((reg[0xb6/2] & 1) && host.Interrupt());
+    }
+    void AttachPrinter(bool attached) {
+        if(printer.Attached() == attached) return;
+        printer.Attach(attached);
+        if(!legacy) host.Attach(attached);
     }
     void tick_1ms() {
-        if(legacy) legacy->Tick();
+        if(legacy) {
+            legacy->Tick();
+            legacyHost.Tick(printer);
+        } else {
+            host.Tick(printer,reg);
+        }
         if(power && !suspended && Online()) reg[0x74/2] = (reg[0x74/2]+1) % 2048;
     }
 
     Word read(unsigned port) {
-        if(legacy) return legacy->Read(port);
+        if(legacy) return port == 0 ? legacyHost.Read() : legacy->Read(port);
         if(port >= 256 || port % 2) return 0xffff;
+        Word hostValue;
+        if(host.Read(port,hostValue)) return hostValue;
         auto& bank = fifo[Selected()];
         switch(port) {
         case 0x04: return bank.maximum;
@@ -174,8 +195,15 @@ public:
         }
     }
     void write(unsigned port, Word value, Word mask = 65535) {
-        if(legacy) return legacy->Write(port,value);
+        if(legacy) {
+            if(mask != 65535) return;
+            if(port == 0) legacyHost.Write(value,printer);
+            else if(port == 2) legacyHost.Select(value);
+            else legacy->Write(port,value);
+            return;
+        }
         if(port >= 256 || port % 2) return;
+        if(host.Write(port,value,mask,printer)) return;
         auto& bank = fifo[Selected()];
         Word& slot = reg[port/2];
         Word bits = value & mask;
@@ -207,13 +235,20 @@ public:
             fifo[Selected()].position = 0;
             fifo[Selected()].drained = false;
             break;
-        case 0x70: case 0x72: case 0xd4: break;
+        case 0x70: case 0x72: break;
         case 0x84: slot = merged & 0x9f; break;
         case 0xb8:
             if(bits & 1) {
-                bool attached = power;
+                bool cable = power;
+                auto mounted = std::move(printer);
                 *this = NeoUsb();
-                power = attached;
+                power = cable;
+                printer = std::move(mounted);
+                printer.ResetBus();
+            } else if(bits & 4) {
+                host = {};
+                reg[0xb2/2] = reg[0xac/2] = reg[0xa6/2] = 0xffff;
+                printer.ResetBus();
             }
             break;
         case 0xe4: slot |= bits; break;

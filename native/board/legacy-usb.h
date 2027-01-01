@@ -18,8 +18,8 @@ struct LegacyUsb {
         bool full = false, setup = false, halt = false, toggle = false;
     };
     std::array<Pipe,16> pipes{};
-    Byte command = 0, host = 0, active = 0, address = 0;
-    Word mode = 0, pins = 0, scratch = 0, hostScratch = 0, frame = 0;
+    Byte command = 0, active = 0, address = 0;
+    Word mode = 0, pins = 0, scratch = 0, frame = 0;
     unsigned cursor = 0;
     uint32_t pending = 0, enabled = 0, snapshot = 0;
     bool power = false, suspended = false, clocked = false;
@@ -35,8 +35,6 @@ struct LegacyUsb {
     }
 
     Word Read(unsigned port) {
-        if(port==0 && host==0x27) return 0x6123;
-        if(port==0 && host==0x28) return hostScratch;
         if(port!=4) return 0xffff;
         auto& p = pipes[command&15];
         unsigned index = cursor++;
@@ -69,8 +67,6 @@ struct LegacyUsb {
     }
 
     void Write(unsigned port, Word data) {
-        if(port==0 && host==0xa8) hostScratch=data;
-        if(port==2) host=data;
         if(port==6) {
             command=data;
             cursor=0;

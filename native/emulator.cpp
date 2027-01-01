@@ -85,7 +85,10 @@ Bytes Emulator::Save() const {
 void Emulator::Reset() {
     auto& b = state->cpu.board;
     Media media{Device(), b.flash, b.ez.font, state->identity};
-    state = std::make_unique<State>(media, Save());
+    auto replacement = std::make_unique<State>(media, Save());
+    replacement->cpu.board.usb.printer = std::move(b.usb.printer);
+    replacement->cpu.board.usb.printer.ResetBus();
+    state = std::move(replacement);
 }
 
 void Emulator::AddApplet(const Bytes& applet, const Progress& progress) {
@@ -100,6 +103,8 @@ void Emulator::AddApplet(const Bytes& applet, const Progress& progress) {
     if(!std::equal(applet.begin(), applet.end(), installed.begin()+pos))
         throw std::runtime_error("Manager did not program the complete applet");
     trial.Reset();
+    trial.state->cpu.board.usb.printer = std::move(board.usb.printer);
+    trial.state->cpu.board.usb.printer.ResetBus();
     state.swap(trial.state);
 }
 
@@ -136,6 +141,16 @@ Bytes Emulator::Frame() const {
 
 Board& Emulator::Hardware() { return state->cpu.board; }
 void Emulator::Disconnect() { Hardware().Disconnect(); }
+void Emulator::AttachPrinter(bool attached) {
+    if(!IsNeo(Device())) throw std::runtime_error("USB printing requires Neo or Neo2");
+    Hardware().usb.AttachPrinter(attached);
+}
+bool Emulator::PrinterAttached() const {
+    return state->cpu.board.usb.printer.Attached();
+}
+std::span<const uint8_t> Emulator::PrinterOutput() const {
+    return state->cpu.board.usb.printer.Output();
+}
 
 void Board::Disconnect() {
     auto& b = *this;

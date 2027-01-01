@@ -109,6 +109,15 @@ EMSCRIPTEN_KEEPALIVE const uint8_t* alpha_frame() {
 EMSCRIPTEN_KEEPALIVE unsigned alpha_width() { return machine->Width(); }
 EMSCRIPTEN_KEEPALIVE unsigned alpha_height() { return machine->Height(); }
 EMSCRIPTEN_KEEPALIVE const uint8_t* alpha_ram() { return machine->Ram().data(); }
+EMSCRIPTEN_KEEPALIVE int alpha_attach_printer(int attached) {
+    return Guard([&] { machine->AttachPrinter(attached); });
+}
+EMSCRIPTEN_KEEPALIVE const uint8_t* alpha_printer_data() {
+    return machine->PrinterOutput().data();
+}
+EMSCRIPTEN_KEEPALIVE unsigned alpha_printer_size() {
+    return machine->PrinterOutput().size();
+}
 EMSCRIPTEN_KEEPALIVE int alpha_checkpoint() {
     return Guard([&] {
         auto storage = machine->Save();

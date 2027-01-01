@@ -116,6 +116,14 @@ static int StorageData(lua_State* L) {
     return 1;
 }
 
+static int Printer(lua_State* L) {
+    if(board.classic) return luaL_error(L,"USB printing requires Neo or Neo2");
+    if(lua_isboolean(L,1)) board.usb.AttachPrinter(lua_toboolean(L,1));
+    auto bytes = board.usb.printer.Output();
+    lua_pushlstring(L,bytes.empty() ? "" : reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    return 1;
+}
+
 static int Register(lua_State* L) {
     std::string_view name = luaL_checkstring(L,1);
     std::optional<u32> value;
@@ -305,7 +313,7 @@ int main(int argc,char** argv) try {
     std::unique_ptr<lua_State,decltype(&lua_close)> state(luaL_newstate(),lua_close);
     auto L = cpu.lua = state.get();
     luaL_openlibs(L);
-    const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"register",Register},{"memory",Memory},
+    const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"printer",Printer},{"register",Register},{"memory",Memory},
         {"pixel",Pixel},{"display",Display},{"tap",Tap},{"key",Key},{"stack",Stack},{"watch",Watch},{"run",Run},{nullptr,nullptr}};
     luaL_newlib(L,api);
 #ifdef ALPHA_UNICORN

@@ -52,6 +52,46 @@ bool Glyphs(const Emulator& machine, const Media& media, std::string_view text,
     return true;
 }
 
+void CheckPrinter(Emulator& machine, const Media& media, const Bytes& calculator) {
+    // AlphaWord's default PCL job: initialize page and font, write the
+    // document and carriage return, eject the page, then reset the printer.
+    constexpr std::string_view job =
+        "\x1b" "E\x1b&k3G\x1b&s0C\x1b&a08L\x1b&a70M\x1b&l05E\x1b&l3D"
+        "\x1b(12Uab\r\x1b&l0H\x1b" "E";
+    auto edited = [&] {
+        auto ram = machine.Ram();
+        return ram[0x5c73] == 12 && ram[0x5c75] == 0 && ram[0x48be] == 15 &&
+               Glyphs(machine, media, "ab");
+    };
+    std::string expected;
+    auto matches = [&] {
+        return std::ranges::equal(expected, machine.PrinterOutput());
+    };
+    auto print = [&] {
+        Until(machine, "AlphaWord editor ready for Print", edited);
+        Tap(machine, 66);
+        expected += job;
+        Until(machine, "USB print job did not finish", [&] {
+            return machine.PrinterOutput().size() >= expected.size() && edited();
+        });
+        Require(matches(), "Unexpected complete PCL stream");
+    };
+    machine.AttachPrinter(true);
+    print();
+    machine.AttachPrinter(false);
+    Require(!machine.PrinterAttached() && matches(), "Unplug changed USB print output");
+    machine.Run(32768 / 4); // Let the controller and guest observe the unplug.
+    machine.AttachPrinter(true);
+    print();
+    machine.Reset();
+    Require(machine.PrinterAttached() && matches(), "Restart lost USB print output");
+    print();
+    machine.AddApplet(calculator);
+    Require(machine.PrinterAttached() && matches(), "Applet installation lost USB print output");
+    print();
+    std::cout << ModelId(machine.Device()) << " four complete USB PCL jobs passed\n";
+}
+
 // Reopen an actual Manager installation. Do not call AddApplet here:
 // missing or partially programmed flash must fail the test.
 void CheckCalculator(Model model, const std::filesystem::path& folder,
@@ -140,7 +180,7 @@ void Benchmark(Model model, const std::filesystem::path& folder,
 }
 
 void Exercise(Model model, const std::filesystem::path& folder, unsigned port, bool reopen, bool install,
-              bool fixture, bool bootFrames = false) {
+              bool fixture, bool bootFrames = false, bool printer = false) {
     auto media = ReadMedia(model, folder);
     Emulator device(media);
     bool neo = IsNeo(model);
@@ -216,6 +256,11 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
         return;
     }
     auto calculator = folder / "calculator.os3kapp";
+    if(printer) {
+        Require(neo, "USB printer acceptance requires Neo or Neo2");
+        CheckPrinter(restored, media, ReadFile(calculator));
+        return;
+    }
     if(fixture) {
         // The replay and benchmark runners use a fresh temporary directory.
         auto original = restored.Save();
@@ -344,8 +389,12 @@ int main(int argc, char** argv) try {
     bool calculator = argc == 5 && std::string_view(argv[3]) == "--calculator";
     bool benchmark = argc == 5 && std::string_view(argv[3]) == "--benchmark";
     Require(argc==3 || argc==4 || install || reopen || calculator || benchmark,
-            "usage: acceptance Neo|Neo2|3000 DIR [--boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | --calculator SESSION | --benchmark SESSION]");
+            "usage: acceptance Neo|Neo2|3000 DIR [--printer | --boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | --calculator SESSION | --benchmark SESSION]");
     auto device = ParseModel(argv[1]);
+    if(argc == 4 && std::string_view(argv[3]) == "--printer") {
+        Exercise(device, argv[2], 0, false, false, false, false, true);
+        return 0;
+    }
     if(argc == 4 && std::string_view(argv[3]) == "--boot-frames") {
         Exercise(device, argv[2], 0, false, false, false, true);
         return 0;

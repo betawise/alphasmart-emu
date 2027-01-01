@@ -24,6 +24,9 @@ const model = byId("machine");
 const loose = byId("loose-roms");
 const form = byId("launch");
 const restart = byId("restart");
+const printerControls = byId("printer-controls");
+const attachPrinter = byId("attach-printer");
+const savePrintout = byId("save-printout");
 
 const saveSession = byId("save-session");
 const nvramFiles = Object.fromEntries(Object.entries(models).map(([id, profile]) => [id, profile.files]));
@@ -331,6 +334,28 @@ byId("launch").addEventListener("submit", async event => {
             restart.disabled = false;
         }
     };
+    attachPrinter.onchange = () => {
+        const wasm = window.Module;
+        if (!wasm._alpha_attach_printer(attachPrinter.checked)) {
+            attachPrinter.checked = !attachPrinter.checked;
+            status.textContent = wasm.UTF8ToString(wasm._alpha_error());
+        }
+        canvas.focus();
+    };
+    savePrintout.onclick = () => {
+        const wasm = window.Module;
+        const size = wasm._alpha_printer_size();
+        if (!size)
+            return;
+        const data = wasm._alpha_printer_data();
+        const bytes = wasm.HEAPU8.slice(data, data + size);
+        const url = URL.createObjectURL(new Blob([bytes], {type: "application/octet-stream"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "alphaword.prn";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     function saveOnDeparture() {
         void checkpoint().catch(reportSaveError);
     }
@@ -373,13 +398,16 @@ byId("launch").addEventListener("submit", async event => {
             form.hidden = true;
             form.parentElement.classList.add("running");
             restart.hidden = false;
+            attachPrinter.checked = false;
+            printerControls.hidden = machine === "3000";
             status.textContent = persistenceMessage || "Click the display to type.";
             speedTimeout = setTimeout(() => {
                 speed.textContent = "No speed samples received";
             }, 5000);
             canvas.focus();
             runBrowser(wasm, canvas, machine !== "3000",
-                ratio => this.onSpeed(ratio, false), reason => this.onAbort(reason));
+                ratio => this.onSpeed(ratio, false), reason => this.onAbort(reason),
+                machine === "3000" ? null : byId("print-key"));
         },
         onSpeed(ratio, paused) {
             clearTimeout(speedTimeout);
@@ -399,10 +427,13 @@ byId("launch").addEventListener("submit", async event => {
                 return;
             speed.textContent = paused ? "Paused" : `${ratio.toFixed(1)}× capacity`;
             nextSpeedUpdate = now + 500;
+            if (machine !== "3000")
+                savePrintout.disabled = !window.Module._alpha_printer_size();
         },
         onAbort(reason) {
             persistent = false;
             saveSession.hidden = true;
+            printerControls.hidden = true;
             clearTimeout(speedTimeout);
             speed.textContent = "Unavailable";
             byId("diagnostics").hidden = false;
