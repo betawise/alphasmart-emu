@@ -39,6 +39,43 @@ void Clocks() {
     Check(!chip.active() && chip.Read(0xb0e) == 0xff3a, "RTC write-one clear");
 }
 
+void Serial() {
+    for(unsigned channel = 0; channel < 2; ++channel) {
+        Machine machine;
+        auto& board = machine.board;
+        auto& uart = board.uart[channel];
+        const u32 base = Board::UartBase + channel*16;
+        const u32 pending = channel ? 0x1000 : 4;
+        // Divide SYSCLK by 16*2*54, with a fixed independent peer rate.
+        unsigned baud = board.ClockHz() / (16*2*54);
+        uart.Attach(baud, channel == 1, 8, false, false);
+        machine.write16(base+2, 0x010b);
+        machine.write16(base+8, channel ? 0x0060 : 0x0040);
+        machine.write16(base, 0xe188);
+        machine.write16(base+6, 0x00a5);
+        constexpr u8 incoming[] = {0x00, 0x96, 0xff};
+        uart.Queue(incoming);
+        auto advance = [&](unsigned microseconds) {
+            board.Advance(uint64_t(board.ClockHz())*microseconds/1000000);
+        };
+        advance(300);
+        Check(!(board.vz.pending() & pending) && uart.TakeOutput().empty(), "UART frame finished early");
+        advance(4000);
+        Check((board.vz.pending() & pending) && uart.TakeOutput() == Bytes{0xa5}, "UART transfer and IRQ");
+        Check(machine.read8(base+4) & 0x20, "UART RX status byte");
+        for(auto byte : incoming) {
+            unsigned received = machine.read16(base+4);
+            if(received != (0x2000u | byte))
+                throw std::runtime_error("UART " + std::to_string(channel+1) +
+                    " RX word " + std::to_string(received) + " for byte " + std::to_string(byte));
+        }
+        Check(!(board.vz.pending() & pending), "UART IRQ still asserted after draining RX");
+        uart.Queue(std::span(incoming).first(1));
+        for(unsigned i = 0; i < 60; ++i) advance(100);
+        Check(machine.read16(base+4) == 0x3000, "UART old data timeout");
+    }
+}
+
 void Nor() {
     Bytes image(4 << 20, 255);
     NeoFlash chip;
@@ -176,6 +213,7 @@ void Models() {
 
 int main() try {
     Clocks();
+    Serial();
     Nor();
     Packages();
     Models();

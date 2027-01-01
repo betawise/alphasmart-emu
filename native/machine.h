@@ -18,6 +18,7 @@
 #include "keyboard.h"
 #include "flash.h"
 #include "dragonball.h"
+#include "vz-uart.h"
 #include "lcd.h"
 #include <stdexcept>
 namespace standalone {
@@ -44,21 +45,26 @@ struct Board {
     DragonBall vz;
     Keyboard keys;
     NeoUsb usb;
-    // Unmounted VZ UART1: the SmallROM services its diagnostic transmitter
-    // before enabling USB. No serial peer or timed bit stream is attached.
-    std::array<u16,6> uart1{0, 2};
-    static constexpr unsigned Uart1Base = 0x900, Uart1End = 0x90c;
-
-    u16 ReadUart1(unsigned index) const {
-        if(index != 3) return uart1[index];
-        constexpr u16 CtsHigh = 0x0200, TxFifoReady = 0xe000;
-        return uart1[3] | CtsHigh | ((uart1[0] & 0x8000) ? TxFifoReady : 0);
+    std::array<VzUart,2> uart{VzUart{}, VzUart{true}};
+    static constexpr u32 UartBase = 0xfffff900;
+    bool IsUart(u32 address) const {
+        unsigned port = address - UartBase;
+        return !classic && (port < 12 || (port >= 16 && port < 30));
     }
-
-    void WriteUart1(unsigned index, u16 value, u16 mask) {
-        constexpr u16 writable[] = {0xffff, 0x2f3f, 0, 0x1900, 0xfcfc, 0x87ff};
-        auto& reg = uart1[index];
-        reg ^= (reg ^ value) & mask & writable[index];
+    void UpdateUartInterrupt(unsigned channel) {
+        vz.set_pending(channel ? 0x1000 : 4, uart[channel].Interrupt());
+    }
+    u16 ReadUart(u32 address, u16 mask) {
+        unsigned channel = (address >> 4) & 1;
+        u16 result = uart[channel].Read((address & 15)/2, mask);
+        UpdateUartInterrupt(channel);
+        return result;
+    }
+    void WriteUart(u32 address, u16 value, u16 mask) {
+        unsigned channel = (address >> 4) & 1;
+        uart[channel].SetClock(ClockHz());
+        uart[channel].Write((address & 15)/2, value, mask);
+        UpdateUartInterrupt(channel);
     }
     Lcd lcd[2];
     std::array<u8, 4096> gpio{};
@@ -83,7 +89,7 @@ struct Board {
         if(storage) ram = storage->ram;
         usb = NeoUsb();
         if(model == Model::Neo) usb.legacy.emplace();
-        uart1 = {0, 2};
+        uart = {VzUart{}, VzUart{true}};
         keys.Load(flash, classic);
         if(!classic || !storage) std::copy_n(flash.begin(), classic ? 1024 : 256, ram.begin());
     }
@@ -130,6 +136,10 @@ struct Board {
 
         // RTC, watchdog, USB frames and host Run deadlines use crystal ticks.
         unsigned cycles = (hz - crystalPhase + Crystal - 1) / Crystal;
+        if(!classic) {
+            double deadline = std::min(uart[0].Deadline(), uart[1].Deadline()) * hz;
+            if(deadline < cycles) cycles = std::max(1u, unsigned(std::ceil(deadline)));
+        }
         if(classic && ez.nor.pending) {
             cycles = std::min(cycles, ez.nor.pending);
         }
@@ -153,6 +163,14 @@ struct Board {
     void Advance(unsigned cycles) {
         if(classic) ez.nor.Advance(flash, cycles);
         unsigned hz = ClockHz();
+        if(!classic) {
+            for(unsigned channel = 0; channel < uart.size(); ++channel) {
+                if(uart[channel].Deadline() == SerialLine::Never) continue;
+                uart[channel].SetClock(hz);
+                uart[channel].Advance(double(cycles)/hz);
+                UpdateUartInterrupt(channel);
+            }
+        }
         crystalPhase += cycles * Crystal;
         while(crystalPhase >= hz) {
             crystalPhase -= hz;
@@ -194,7 +212,7 @@ struct Board {
         unsigned p = address & 4095;
         if(classic && (Port(p) || p < 512)) return ez.Input(p, gpio, keys);
         if(!Port(p)) {
-            u16 pair = !classic && p >= Uart1Base && p < Uart1End ? ReadUart1((p-Uart1Base)/2) : vz.Read(p);
+            u16 pair = vz.Read(p);
             return p % 2 ? pair : pair >> 8;
         }
         // Cable power is sampled at PB1, cable type at PF7.
@@ -221,10 +239,7 @@ struct Board {
         }
         if(!Port(p)) {
             unsigned shift = p % 2 ? 0 : 8;
-            if(!classic && p >= Uart1Base && p < Uart1End)
-                WriteUart1((p-Uart1Base)/2, value << shift, 255 << shift);
-            else
-                vz.write_word(p, value << shift, 255 << shift);
+            vz.write_word(p, value << shift, 255 << shift);
             return;
         }
         if(p == 0x410 || p == 0x408 || p == 0x440) keys.systemScan = true;
@@ -315,6 +330,10 @@ public:
     u16 FetchDevice(u32 address) const {
         auto& b = board;
         if(!b.classic && address - Usb < 256) return b.usb.read(address & 254);
+        if(b.IsUart(address)) {
+            if constexpr(Wide) return b.ReadUart(address, 0xffff);
+            return address & 1 ? b.ReadUart(address, 0x00ff) : b.ReadUart(address, 0xff00) >> 8;
+        }
         if constexpr(Wide) {
             unsigned high = Fetch<false>(address);
             return high*256 + (Fetch<false>(address+1) & 255);
@@ -338,6 +357,11 @@ public:
             return;
         }
         u32 offset = address - Flash;
+        if(b.IsUart(address)) {
+            unsigned shift = !Wide && !(address & 1) ? 8 : 0;
+            b.WriteUart(address, value << shift, Wide ? 65535 : 255 << shift);
+            return;
+        }
         if(!b.classic) {
             if(offset < b.flash.size() - unsigned(Wide)) {
                 unsigned shift = !Wide && !(offset & 1) ? 8 : 0;

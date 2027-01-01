@@ -124,6 +124,32 @@ static int Printer(lua_State* L) {
     return 1;
 }
 
+static int Serial(lua_State* L) {
+    if(board.classic) return luaL_error(L, "Serial peers require Neo or Neo2");
+    auto channel = luaL_checkinteger(L, 1);
+    luaL_argcheck(L, channel == 1 || channel == 2, 1, "expected UART 1 or 2");
+    auto& uart = board.uart[channel-1];
+    uart.SetClock(board.ClockHz());
+    if(lua_isinteger(L, 2)) {
+        auto baud = lua_tointeger(L, 2);
+        auto bits = luaL_optinteger(L, 4, 8);
+        std::string_view parity = luaL_optstring(L, 5, "none");
+        luaL_argcheck(L, baud >= 0 && baud <= 115200, 2, "expected a baud rate of 0–115200");
+        luaL_argcheck(L, bits == 7 || bits == 8, 4, "expected 7 or 8 data bits");
+        luaL_argcheck(L, parity == "none" || parity == "odd" || parity == "even", 5, "invalid parity");
+        bool sir = lua_isnoneornil(L, 3) ? channel == 2 : lua_toboolean(L, 3);
+        uart.Attach(baud, sir, bits, parity != "none", parity == "odd");
+    } else if(!lua_isnoneornil(L, 2)) {
+        size_t size;
+        auto* data = luaL_checklstring(L, 2, &size);
+        uart.Queue({reinterpret_cast<const uint8_t*>(data), size});
+    }
+    board.UpdateUartInterrupt(channel-1);
+    auto output = uart.TakeOutput();
+    lua_pushlstring(L, output.empty() ? "" : reinterpret_cast<const char*>(output.data()), output.size());
+    return 1;
+}
+
 static int Register(lua_State* L) {
     std::string_view name = luaL_checkstring(L,1);
     std::optional<u32> value;
@@ -313,7 +339,7 @@ int main(int argc,char** argv) try {
     std::unique_ptr<lua_State,decltype(&lua_close)> state(luaL_newstate(),lua_close);
     auto L = cpu.lua = state.get();
     luaL_openlibs(L);
-    const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"printer",Printer},{"register",Register},{"memory",Memory},
+    const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"printer",Printer},{"serial",Serial},{"register",Register},{"memory",Memory},
         {"pixel",Pixel},{"display",Display},{"tap",Tap},{"key",Key},{"stack",Stack},{"watch",Watch},{"run",Run},{nullptr,nullptr}};
     luaL_newlib(L,api);
 #ifdef ALPHA_UNICORN

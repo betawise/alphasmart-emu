@@ -72,7 +72,7 @@ the serial side of the UART is a board-level connection.
 | --- | --- | --- |
 | Neo2 direct USB printing | ISP1763 host scheduler and a mounted USB printer byte sink. A matching stock AlphaWord job was not obtained on the reference. | Firmware enumerates the modeled high-speed hub and sends split PTDs to the full-speed printer on port 2. |
 | Neo direct USB printing | MAME services the ISP1161 computer port and implements downstream ID/scratch probes. | ISP1161 root port and PIO ATL PTDs drive the shared full-speed printer directly. |
-| Neo/Neo2 internal UART and IrDA | Two DragonBall UARTs with mountable wired serial and optical SIR byte-stream peers. | Only idle UART1 register behavior is implemented. Compare UART timing/FIFOs/IRQ and bidirectional SIR bytes first, then qualify firmware beaming and a separate IR printer peer. |
+| Neo/Neo2 internal UART and IrDA | Two DragonBall UARTs with mountable wired serial and optical SIR byte-stream peers. | Both UARTs have timed framing, FIFOs, interrupt routing and independent Lua byte-stream peers. Direct register tests exercise bidirectional NRZ and optical SIR. Firmware-to-firmware beaming and IR printing still need end-to-end checks. |
 | 3000 printing and infrared | The PDIUSBD11 computer connection is device-only; the current 3000 driver does not expose a serial/parallel printer sink or IR peer. | Separate hardware workflows beyond the current MAME reference; qualify with independent fixtures. |
 
 Neo2 RF printing is separate from direct USB and IrDA; RF remains out of scope.
@@ -141,8 +141,9 @@ three-model differential browser comparison is claimed.
 
 1. Extend the shared ISP1161 tests to allocation, double buffering,
    isochronous transfers and guest-visible transaction errors.
-2. Qualify the Neo-family UART/SIR reference paths and obtain an independent
-   USB print comparison.
+2. Compare Neo-family UART/SIR fixtures and exercise stock firmware beaming.
+   USB printing is resolved for this parity effort by the stock AlphaWord
+   acceptance on both models; the MAME print comparison is optional.
 3. Extend firmware revision coverage beyond the pinned systems, including
    HID tables, boot transitions and failure reporting for mismatched USB drivers.
 4. Extend full-flash Manager and MAME differential acceptance. The current

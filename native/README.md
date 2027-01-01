@@ -582,8 +582,8 @@ The AS3000 shares a subset of the VZ interrupt and timer implementation
 with the Neo and approximates EZ GPIO and LCD timing. The Neo cable-sense
 pins and byte lanes follow observed firmware access patterns. The original
 Neo's [ISP1161 device tests](../tests/usb/isp1161.md) cover the SmallROM
-updater and selected single-buffer transfers. The downstream USB printer
-ports and UART/IrDA peers are not implemented; see the
+updater and selected single-buffer transfers. Lua exposes timed serial and
+optical peers for both Neo UARTs; see the
 [peripheral inventory](../NEO-PARITY.md#printing-and-communications).
 Complete power management, bus faults and cycle-exact timing remain
 unqualified. Agreement with MAME cannot establish physical accuracy.
@@ -622,6 +622,12 @@ after the instruction that performed the store. Read flash with `board.storage(f
 and battery-backed RAM with `board.storage(true)` there, outside the tap.
 On Neo and Neo2, `board.printer(true|false)` attaches or detaches the
 virtual printer. `board.printer()` returns the accumulated raw bytes.
+`board.serial(channel, baud[, optical[, bits[, parity]]])` attaches a
+timed byte-stream peer (baud zero detaches). UART1 defaults to wired NRZ
+and UART2 to optical SIR; the default frame is 8N1. Pass `none`, `even`
+or `odd` for parity. `board.serial(channel, bytes)` queues input;
+`board.serial(channel)` drains output. Both return captured binary bytes.
+The peer's baud rate is independent of the guest's UART configuration.
 Call `board.run` again with the original deadline to finish the frame.
 These byte strings are restart inputs. They omit CPU and peripheral state.
 
