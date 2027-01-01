@@ -85,6 +85,51 @@ void BusTimeout() {
     cpu->Store<false>(0xfffff000, 0x9c);
     if(cpu->Fetch<false>(0xfffff000) != 0x1c)
         throw std::runtime_error("AS3000 timeout flag did not clear");
+
+    cpu->Store<true>(0x1000, 0x13c0); // MOVE.B D0,$3000ffff
+    cpu->Store<true>(0x1004, 0xffff);
+    cpu->Start();
+    const auto writeStart = cpu->getClock();
+    cpu->Step();
+    if(cpu->getPC() != 0x1100 || cpu->Fetch<true>(0x2ff4) != 0x3000 ||
+       cpu->Fetch<true>(0x2ff6) != 0xffff || (cpu->Fetch<true>(0x2ff2) & 0x10) ||
+       cpu->getClock() - writeStart < 128)
+        throw std::runtime_error("AS3000 last aperture byte did not deliver a write fault");
+
+    cpu->Store<false>(0xfffff000, 0x9c);
+    cpu->Store<true>(0x1000, 0x3039); // MOVE.W $30010000,D0
+    cpu->Store<true>(0x1002, 0x3001);
+    cpu->Store<true>(0x1004, 0);
+    cpu->Start();
+    cpu->Step();
+    if(cpu->getPC() != 0x1006 || (cpu->getD(0) & 0xffff) != 0xffff ||
+       cpu->Fetch<false>(0xfffff000) != 0x1c)
+        throw std::runtime_error("AS3000 aperture incorrectly extended beyond its last byte");
+}
+
+void RtcStopWake() {
+    auto cpu = std::make_unique<Machine>();
+    auto& board = cpu->board;
+    cpu->Store<true>(2, 0x3000);
+    cpu->Store<true>(6, 0x1000);
+    cpu->Store<true>(4*0x44+2, 0x1100);
+    cpu->Store<true>(0x1000, 0x4e72); // STOP #$2000
+    cpu->Store<true>(0x1002, 0x2000);
+    cpu->Store<true>(0x1004, 0x60fe);
+    cpu->Store<true>(0x1100, 0x60fe);
+    cpu->Start();
+    cpu->write8(0xfffff300, 0x40);
+    cpu->write16(0xfffffb10, 0x10); // One-second RTC interrupt.
+    cpu->Step();
+    cpu->RunUntil(Crystal);
+    if(!cpu->isStopped() || !(board.vz.pending() & 0x10))
+        throw std::runtime_error("masked RTC event did not remain pending in STOP");
+    cpu->write16(0xfffff306, 0xffef);
+    for(unsigned step = 0; step < 8 && cpu->getPC() != 0x1100; ++step) cpu->Step();
+    if(cpu->getPC() != 0x1100 || cpu->isStopped())
+        throw std::runtime_error("unmasked RTC did not wake STOP");
+    cpu->write16(0xfffffb0e, 0x10);
+    if(board.vz.pending() & 0x10) throw std::runtime_error("RTC wake interrupt did not clear");
 }
 
 void Watchdog() {
@@ -112,6 +157,7 @@ int main() try {
     auto cpu = std::make_unique<Machine>();
     Test(*cpu);
     BusTimeout();
+    RtcStopWake();
     Watchdog();
     return 0;
 } catch(const std::exception& error) {

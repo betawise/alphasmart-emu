@@ -34,6 +34,18 @@ function exports.startplugin()
             if ret == 0x4012e8 then ready = mem:read_u32(sp + 4) end
         end)
         local updater = false
+        local device_command
+        local configured = 0
+        taps.endpoints = mem:install_write_tap(0x02000004, 0x02000007, "endpoints", function(address, value)
+            if address == 0x02000006 then
+                device_command = value & 0xff
+            elseif device_command and device_command >= 0x20 and device_command <= 0x2f
+                and value & 0x80 ~= 0 then
+                assert(value & 0x30 == 0 and value & 15 <= 3,
+                    "updater needs double-buffered, isochronous or oversized endpoints")
+                configured = configured + 1
+            end
+        end)
         taps.uart = mem:install_write_tap(0xfffff900, 0xfffff901, "updater", function()
             local pc = cpu.state.PC.value
             if pc >= 0x4015b6 and pc < 0x4015d0 then updater = true end
@@ -55,6 +67,7 @@ function exports.startplugin()
             local done = io.open(done_path, "r")
             if done then
                 done:close()
+                assert(configured > 0, "updater endpoint configuration not observed")
                 machine:exit()
             end
         end
