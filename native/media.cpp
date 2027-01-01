@@ -41,7 +41,10 @@ NeoSystem IdentifyNeoSystem(const Bytes& flash) {
 }
 
 bool NeoUsbDriverMatches(Model model, const Bytes& flash) {
-    if(!IsNeo(model) || IdentifyNeoSystem(flash) != NeoSystem::V315) return true;
+    if(!IsNeo(model)) return true;
+    auto system = IdentifyNeoSystem(flash);
+    if(system == NeoSystem::Unknown) return true;
+    if(system != NeoSystem::V315) return model == Model::Neo;
     // System 3.15 chooses the 1763 at decimal SmallROM revision 14.
     bool isp1763 = unsigned(flash[0x414])*10 + flash[0x415] >= 14;
     return (model == Model::Neo2) == isp1763;

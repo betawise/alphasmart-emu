@@ -244,6 +244,9 @@ checks the protected tail and restart. For a private earlier Neo System
 3.2, 3.4, 3.7 or 3.8 SC pair, `acceptance MODEL DIR --earlier-boot` checks
 the battery prompts, AlphaWord HID typing, and reopening the saved document.
 Supply an AlphaWord package compatible with the earlier System.
+`--earlier-manager` also installs a compatible Calculator package, checks
+the flash contents and duplicate handling, and verifies document reopen.
+Those earlier USB drivers require Neo's ISP1161; Neo2 rejects the mismatch.
 Add `--startup-applet FILE` for a universal package not already in the
 AlphaWord-only flash to exercise saved-session WASM installation on all three.
 
@@ -597,6 +600,9 @@ optical peers for both Neo UARTs; see the
 The DragonBall models the PLL's sticky lock and watchdog reset; complete
 low-power and cycle-exact behavior and other bus fault sources remain
 unqualified. Agreement with MAME cannot establish physical accuracy.
+The CPU timing test exercises RTC wake from STOP (including a masked
+pending event), AS3000 read and write bus-fault frames, and open bus
+immediately outside the monitored aperture.
 
 ## Optional Lua test runner
 

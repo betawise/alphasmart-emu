@@ -48,7 +48,7 @@ Offline injection also preserves the updater's compatibility segment at
 | Initial applet placement | Uses capacity and the loaded SmallROM revision, bounded by the compatibility segment. Boundary tests cover both revisions on both capacities. |
 | Desktop | Offers all three hardware profiles and `--model ID --firmware DIR`; old `--neo` retains its Neo2 meaning. |
 | Browser | Offers three independent storage profiles and canonical bundle IDs. Either known Neo SmallROM is accepted for either Neo. Old Neo browser storage belongs to Neo2. |
-| Firmware revisions | Native assembly, applet placement and HID table selection recognize System 3.2, 3.4, 3.7, 3.8 SC, and 3.15. Earlier fixtures pass battery dialogs, AlphaWord typing and reopening a saved document with compatible applets. Earlier Manager workflows remain unqualified. |
+| Firmware revisions | Native assembly, applet placement and HID table selection recognize System 3.2, 3.4, 3.7, 3.8 SC, and 3.15. Earlier fixtures pass battery dialogs, AlphaWord typing and saved-document reopen. The four earlier builds also accept a Calculator upload over ISP1161 on Neo; their USB driver is incompatible with Neo2. |
 
 The desktop firmware loader and Node WASM check also accept MAME's original
 `smallos3kneorom-2005.os3kos` filename as a fallback.
@@ -154,8 +154,11 @@ differential browser run remain outside this result.
 
 ## Remaining parity work
 
-1. Extend the shared ISP1161 tests to allocation, double buffering,
-   isochronous transfers and guest-visible transaction errors.
+1. ISP1161 advanced device behavior remains outside the exercised workflows.
+   The 2005 updater on both backends and Manager on System 3.2, 3.4, 3.7,
+   3.8 SC and 3.15 used only single-buffer, non-isochronous endpoints at
+   up to 64 bytes. Double buffering, isochronous transfers, larger FIFO
+   allocations and the extra transaction-error registers remain unqualified.
 2. Full stock firmware file beaming and IR printing remain unqualified.
    For a future beaming fixture, run two emulated Neos on a shared virtual
    clock and route each UART's SIR pulses to the other receiver. Use stock
@@ -164,8 +167,8 @@ differential browser run remain outside this result.
    emulated workflow; physical transceiver behavior still needs hardware.
    USB printing is resolved for this parity effort by the stock AlphaWord
    acceptance on both models; the MAME print comparison is optional.
-3. Qualify earlier systems' Manager workflows and compare the final-slot
-   Manager fixture on the reference backend.
+3. Compare final-slot Manager uploads and earlier-system Manager workflows
+   on the reference backend.
 4. Qualify further system behavior where firmware depends on it, including
    low-power clock gating and additional bus-fault sources.
 

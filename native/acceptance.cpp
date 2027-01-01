@@ -62,7 +62,7 @@ bool Glyphs(const Emulator& machine, const Media& media, std::string_view text,
     return true;
 }
 
-void CheckEarlierBoot(Model model, const std::filesystem::path& folder) {
+void CheckEarlierBoot(Model model, const std::filesystem::path& folder, bool manager = false) {
     auto media = ReadMedia(model, folder);
     auto system = IdentifyNeoSystem(media.flash);
     Require(IsNeo(model) && system != NeoSystem::Unknown && system != NeoSystem::V315,
@@ -94,6 +94,29 @@ void CheckEarlierBoot(Model model, const std::filesystem::path& folder) {
     Tap(device, 4);
     Tap(device, 5);
     Until(device, "earlier firmware HID typing", [&] { return Glyphs(device, media, "ab"); });
+    if(manager) {
+        const auto applet = ReadFile(folder / "calculator.os3kapp");
+        const auto offset = AppletPosition(model, media.flash, applet);
+        if(!NeoUsbDriverMatches(model, media.flash)) {
+            const auto original = device.Save();
+            bool rejected = false;
+            try { device.AddApplet(applet); }
+            catch(const std::runtime_error& e) {
+                rejected = std::string_view(e.what()).find("different Neo model") != std::string_view::npos;
+            }
+            Require(rejected && device.Save() == original, "earlier firmware Manager mismatch not rejected");
+            std::cout << ModelId(model) << " earlier firmware Manager driver mismatch rejected\n";
+        } else {
+            device.AddApplet(applet);
+            const auto installed = device.Save();
+            Require(std::ranges::equal(applet, std::span(installed).subspan(
+                        12 + device.Ram().size() + offset, applet.size())),
+                    "earlier Manager did not retain Calculator in flash");
+            device.AddApplet(applet);
+            Require(device.Save() == installed, "earlier Manager duplicate changed storage");
+            std::cout << ModelId(model) << " earlier firmware Manager Calculator upload passed\n";
+        }
+    }
     Emulator reopened(media, device.Save());
     Until(reopened, "earlier firmware reopened document", [&] { return Glyphs(reopened, media, "ab"); });
     std::cout << ModelId(model) << " earlier firmware boot, editor HID and reopen passed\n";
@@ -485,12 +508,16 @@ int main(int argc, char** argv) try {
     bool calculator = argc == 5 && std::string_view(argv[3]) == "--calculator";
     bool benchmark = argc == 5 && std::string_view(argv[3]) == "--benchmark";
     Require(argc==3 || argc==4 || install || reopen || calculator || benchmark,
-            "usage: acceptance Neo|Neo2|3000 DIR [--earlier-boot | --flash-boundary | --printer | "
+            "usage: acceptance Neo|Neo2|3000 DIR [--earlier-boot | --earlier-manager | --flash-boundary | --printer | "
             "--boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | "
             "--calculator SESSION | --benchmark SESSION]");
     auto device = ParseModel(argv[1]);
     if(argc == 4 && std::string_view(argv[3]) == "--earlier-boot") {
         CheckEarlierBoot(device, argv[2]);
+        return 0;
+    }
+    if(argc == 4 && std::string_view(argv[3]) == "--earlier-manager") {
+        CheckEarlierBoot(device, argv[2], true);
         return 0;
     }
     if(argc == 4 && std::string_view(argv[3]) == "--flash-boundary") {
