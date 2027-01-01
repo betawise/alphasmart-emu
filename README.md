@@ -48,8 +48,10 @@ are kept.
 
 Previous MAME browser sessions are imported without overwriting the
 original IndexedDB records. New checkpoints use a separate Moira key.
-Explicitly resetting a model removes both copies. Sessions contain
-battery-backed RAM and flash, not live CPU state; reopening boots firmware.
+Neo also recognizes records saved under its former `asneo` model name.
+Explicitly resetting a model removes its current and former copies.
+Sessions contain battery-backed RAM and flash, not live CPU state;
+reopening boots firmware.
 The speed indicator reports unthrottled capacity (guest seconds per host
 execution/rendering second), while interactive execution is paced to real
 time and pauses in hidden tabs. This is not MAME's speed-percent metric.

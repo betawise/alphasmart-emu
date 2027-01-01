@@ -384,7 +384,7 @@ byId("launch").addEventListener("submit", async event => {
                 speed.textContent = "No speed samples received";
             }, 5000);
             canvas.focus();
-            runBrowser(wasm, canvas, machine === "asneo",
+            runBrowser(wasm, canvas, machine,
                 ratio => this.onSpeed(ratio, false), reason => this.onAbort(reason));
         },
         onSpeed(ratio, paused) {

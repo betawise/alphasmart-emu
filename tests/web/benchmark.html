@@ -67,7 +67,7 @@ async function saveLegacy(key, files) {
 byId("run").onclick = async () => {
     byId("run").disabled = true;
     const model = byId("model").value, neo = model === "neo";
-    const key = neo ? "asneo" : "asma3k";
+    const key = neo ? "asmaneo2" : "asma3k";
     const backend = byId("backend").value;
     try {
         assert(byId("disposable").checked, "Confirm that this origin is disposable");

@@ -45,12 +45,20 @@ export async function openSessionCache(machine) {
     const db = await openStorage();
     // Preserve the previous MAME session as a read-only migration backup.
     const key = `${machine}:moira-v1`;
+    const keys = [key, machine];
+    if (machine === "asmaneo2")
+        keys.push("asneo:moira-v1", "asneo");
     return {
-        load: async () => await storageRequest(db, "nvram", key, "get")
-            ?? await storageRequest(db, "nvram", machine, "get"),
+        load: async () => {
+            for (const candidate of keys) {
+                const files = await storageRequest(db, "nvram", candidate, "get");
+                if (files != null)
+                    return files;
+            }
+        },
         clear: async () => {
-            await storageRequest(db, "nvram", key, "delete");
-            await storageRequest(db, "nvram", machine, "delete");
+            for (const candidate of keys)
+                await storageRequest(db, "nvram", candidate, "delete");
         },
         save: files => storageRequest(db, "nvram", key, "put", files),
         close: () => db.close(),

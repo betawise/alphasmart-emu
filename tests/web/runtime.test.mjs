@@ -6,20 +6,21 @@ const source = await readFile(new URL("../../web/browser-runtime.js", import.met
 const {keyUsage, runBrowser} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("map physical keys for both models", () => {
-    for (const neo of [true, false]) {
-        assert.equal(keyUsage("KeyA", neo), 4);
-        assert.equal(keyUsage("KeyZ", neo), 29);
-        assert.equal(keyUsage("Digit1", neo), 30);
-        assert.equal(keyUsage("Digit0", neo), 39);
-        assert.equal(keyUsage("ArrowLeft", neo), 80);
-        assert.equal(keyUsage("ShiftRight", neo), 225);
-        assert.equal(keyUsage("F9", neo), neo ? 88 : 66);
-        assert.equal(keyUsage("NumpadEnter", neo), neo ? 40 : 88);
-        assert.equal(keyUsage("Unknown", neo), 0);
+    for (const machine of ["asmaneo2", "asma3k"]) {
+        const neo = machine === "asmaneo2";
+        assert.equal(keyUsage("KeyA", machine), 4);
+        assert.equal(keyUsage("KeyZ", machine), 29);
+        assert.equal(keyUsage("Digit1", machine), 30);
+        assert.equal(keyUsage("Digit0", machine), 39);
+        assert.equal(keyUsage("ArrowLeft", machine), 80);
+        assert.equal(keyUsage("ShiftRight", machine), 225);
+        assert.equal(keyUsage("F9", machine), neo ? 88 : 66);
+        assert.equal(keyUsage("NumpadEnter", machine), neo ? 40 : 88);
+        assert.equal(keyUsage("Unknown", machine), 0);
     }
 });
 
-test("pace guest ticks, release keys and stop after an error", () => {
+["asmaneo2", "asma3k"].forEach(machine => test(`pace ${machine} ticks, release keys and stop after an error`, () => {
     const events = new Map(), documentEvents = new Map();
     let next, runs = 0, released = 0, error = "", valid = true;
     const keys = [];
@@ -44,7 +45,7 @@ test("pace guest ticks, release keys and stop after an error", () => {
             _alpha_error: () => 0, UTF8ToString: () => "guest fault",
         };
         const begin = performance.now();
-        const stop = runBrowser(wasm, canvas, true, () => {}, reason => { error = reason; });
+        const stop = runBrowser(wasm, canvas, machine, () => {}, reason => { error = reason; });
         const event = {code: "KeyA", preventDefault() {}};
         events.get("keydown")(event);
         events.get("keydown")(event);
@@ -63,6 +64,10 @@ test("pace guest ticks, release keys and stop after an error", () => {
         next(performance.now());
         assert.equal(runs, hidden);
         globalThis.document.hidden = false;
+        events.get("keydown")({code: "F9", preventDefault() {}});
+        assert.deepEqual(keys.at(-1), [machine === "asmaneo2" ? 88 : 66, 1]);
+        events.get("keydown")({code: "NumpadEnter", preventDefault() {}});
+        assert.deepEqual(keys.at(-1), [machine === "asmaneo2" ? 40 : 88, 1]);
         valid = false;
         next(performance.now() + 40);
         assert.equal(error, "guest fault");
@@ -70,4 +75,4 @@ test("pace guest ticks, release keys and stop after an error", () => {
     } finally {
         Object.assign(globalThis, previous);
     }
-});
+}));

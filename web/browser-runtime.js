@@ -1,5 +1,6 @@
 // The host owns pacing and input; the shared board owns guest behavior.
-export function keyUsage(code, neo) {
+export function keyUsage(code, machine) {
+    const neo = machine === "asmaneo2";
     if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3) - 65 + 4;
     if (/^Digit[1-9]$/.test(code)) return Number(code[5]) + 29;
     const keys = {
@@ -19,7 +20,7 @@ export function keyUsage(code, neo) {
     return keys[code] || 0;
 }
 
-export function runBrowser(wasm, canvas, neo, report, fail) {
+export function runBrowser(wasm, canvas, machine, report, fail) {
     const width = wasm._alpha_width(), height = wasm._alpha_height();
     canvas.width = width;
     canvas.height = height;
@@ -28,7 +29,7 @@ export function runBrowser(wasm, canvas, neo, report, fail) {
     const pressed = new Map();
     let previous = performance.now(), guestTicks = 0, elapsed = 0, work = 0, fraction = 0, running = true;
     canvas.addEventListener("keydown", event => {
-        const usage = keyUsage(event.code, neo);
+        const usage = keyUsage(event.code, machine);
         if (!usage) return;
         event.preventDefault();
         if (!pressed.has(usage)) {
@@ -37,7 +38,7 @@ export function runBrowser(wasm, canvas, neo, report, fail) {
         }
     });
     canvas.addEventListener("keyup", event => {
-        const usage = keyUsage(event.code, neo);
+        const usage = keyUsage(event.code, machine);
         if (pressed.has(usage)) {
             event.preventDefault();
             pressed.get(usage).held = false;
