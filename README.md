@@ -8,6 +8,8 @@ MAME remains available for reference comparisons. Applet feature tests live in B
 
 See the [alternative backend baseline](HISTORICAL-BACKENDS.md) for the
 verified MAME revision and historical experimental Unicorn dependency.
+The [original Neo audit](NEO-PARITY.md) records model coverage and the
+remaining work toward three-model parity.
 
 ## Browser build
 
