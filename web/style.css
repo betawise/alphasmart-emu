@@ -54,7 +54,7 @@ summary { color: var(--accent); font-size: .88rem; font-weight: 650; width: fit-
 .running .bezel { max-width: 56rem; }
 .bezel { border-radius: 1.15rem; padding: clamp(.7rem, 2.5vw, 1.35rem); background: #263435; box-shadow: 0 .5rem 1rem #172d2522; }
 .screen { position: relative; min-height: 5.8rem; display: grid; place-items: center; overflow: hidden; background: #b9c8a2; border: .35rem solid #172321; border-radius: .55rem; }
-canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+canvas { display: block; width: 100%; max-width: 100%; height: auto; image-rendering: pixelated; }
 canvas:focus-visible { outline-offset: -3px; }
 #screen-placeholder { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; background: #b9c8a2; color: #354834; pointer-events: none; }
 .display-footer { display: flex; justify-content: space-between; align-items: center; gap: .65rem; padding-top: .7rem; color: #ebf1eb; font-size: .82rem; }

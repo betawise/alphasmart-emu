@@ -3,30 +3,31 @@
 The [native AlphaSmart Emulator](native/README.md) runs the AlphaSmart Neo
 and AlphaSmart 3000 using Dirk W. Hoffmann’s [Moira 68k CPU core](https://github.com/dirkwhoffmann/Moira).
 It provides a wxWidgets desktop application and the default headless runner
-for BetaWise. MAME remains the reference emulator
-and powers the browser build. Applet feature tests live in BetaWise.
+for BetaWise. The browser uses the same Moira-based board implementation.
+MAME remains available for reference comparisons. Applet feature tests live in BetaWise.
 
 See the [alternative backend baseline](HISTORICAL-BACKENDS.md) for the
 verified MAME revision and historical experimental Unicorn dependency.
 
 ## Browser build
 
-The launcher builds from the committed `alphasmart` branch of
-[betawise/mame](https://github.com/betawise/mame/tree/alphasmart).
-The build checks out that branch in a temporary directory and applies our
-browser-specific patch. It prints the source commit and bundle sizes.
+The launcher compiles the native board implementation and pinned Moira core
+(`a029fe02f748ada12db04375f336a6c195825e0f`) to WebAssembly. The build prints
+raw and gzip sizes for its JavaScript and WASM outputs. No MAME checkout,
+SDL port, or firmware download is needed to build it.
 
-Activate Emscripten 6.0.2 or later (the prototype was tested with 6.0.13),
+Activate Emscripten 6.0.13,
 then run from this repository:
 
 ```sh
-JOBS=2 bash build-web.sh
+JOBS=1 bash build-web.sh
 python3 -m http.server --bind 127.0.0.1 --directory site 8000
 ```
 
-Set `MAME_REPOSITORY=/absolute/path/to/mame` to use the committed
-`alphasmart` branch of a local checkout. Build and serve `site/` for a
-browser test or a Pages deployment.
+Set `MOIRA_SOURCE=/absolute/path/to/Moira` to reuse the matching pinned
+source instead of fetching it. Build and serve `site/` for a browser test
+or a Pages deployment. For read-only SDK installations, use a writable
+Emscripten `EM_CACHE`. License notices are copied beside the launcher.
 
 Open <http://localhost:8000/>. For Neo, select the original Neo Manager
 3.9.3 US Windows ZIP or its `Data1.cab`, then click **Start**. The page
@@ -45,11 +46,34 @@ restores its saved RAM and flash. Use **Reset saved session** under
 launch boots from the firmware and saves a new session. Remembered ROMs
 are kept.
 
+Previous MAME browser sessions are imported without overwriting the
+original IndexedDB records. New checkpoints use a separate Moira key.
+Explicitly resetting a model removes both copies. Sessions contain
+battery-backed RAM and flash, not live CPU state; reopening boots firmware.
+The speed indicator reports unthrottled capacity (guest seconds per host
+execution/rendering second), while interactive execution is paced to real
+time and pauses in hidden tabs. This is not MAME's speed-percent metric.
+
+Firmware-free frontend checks and private-ROM WASM acceptance:
+
+```sh
+node --test tests/web/*.test.mjs
+node native/check-web.cjs native/build/web/alphasmartweb.js neo /private/neo
+node native/check-web.cjs native/build/web/alphasmartweb.js as3000 /private/as3000
+```
+
+The acceptance check boots the battery dialogs, types into AlphaWord,
+reopens battery-backed storage and rejects damaged session geometry.
+Provide `alphawordplus.os3kapp` alongside each model's ROMs; AS3000 also
+needs its LCD font. This test runs WASM in Node, not a browser UI.
+See [browser validation](WEB-VALIDATION.md) for local browser results,
+MAME comparisons and the disposable-session benchmark procedure.
+
 Fresh Pages sessions start with DebugTool, Hello World, and MicroPython
 Extra from [BetaWise v0.3](https://github.com/betawise/betawise/releases/tag/v0.3).
 The Neo also gets UCBLogo and the standard Neo terminal font. A user-supplied
-applet takes precedence. For a local build, set `BETAWISE_APPLETS_ZIP` to the
-release ZIP to include the same applets. Applet source, including pinned
+applet takes precedence. Local builds download and verify that release by
+default; set `BETAWISE_APPLETS_ZIP` to reuse a local copy. Applet source, including pinned
 upstream dependencies, is available at the [BetaWise release source
 tree](https://github.com/betawise/betawise/tree/v0.3).
 
@@ -61,11 +85,10 @@ deployment. Later changes are picked up by the nightly check, or you can
 run **Publish emulator** again to deploy immediately.
 
 The nightly check runs at 09:23 UTC and skips the WASM build when the live
-`build-revisions.txt` matches both MAME's `alphasmart` SHA and a hash of the
-web build inputs. The deployed revision file lists the MAME commit on the
+`build-revisions.txt` matches both the pinned Moira SHA and a hash of the
+web/native build inputs. The deployed revision file lists the Moira commit on the
 first line and the web input hash on the second. The manual trigger always
-builds. Changes limited to tests or documentation do not affect the web
-input hash.
+builds. Native source changes also invalidate the deployed build.
 
 ### Firmware downloads
 

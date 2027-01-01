@@ -1,5 +1,6 @@
 import {firmwareCache, openSessionCache} from "./firmware-cache.js";
 import {importNeoManager} from "./manager-import.js";
+import {runBrowser} from "./browser-runtime.js";
 
 // Keep the loader and its WASM payload on the same cache revision.
 function buildAsset(name) {
@@ -285,22 +286,29 @@ byId("launch").addEventListener("submit", async event => {
     if (!savedSession && !flash && !applet && byId("betawise-applets").checked) {
         try {
             const response = await fetch(buildAsset(`${machine}.os3kbundle`));
-            if (response.ok)
-                defaultApplets = new Uint8Array(await response.arrayBuffer());
+            if (!response.ok)
+                throw new Error(`BetaWise bundle download failed (HTTP ${response.status}).`);
+            defaultApplets = new Uint8Array(await response.arrayBuffer());
         } catch (error) {
-            print(`Could not load BetaWise applets: ${error.message}`);
+            session?.close();
+            releaseSessionLock?.();
+            status.textContent = `Could not load BetaWise applets: ${error.message}`;
+            start.disabled = false;
+            start.textContent = "Start emulator";
+            model.disabled = false;
+            return;
         }
     }
 
-    const nvramDir = `/nvram/${machine}`;
     let machineRunning = false;
     async function checkpoint() {
         if (!persistent || !machineRunning)
             return;
         const wasm = window.Module;
-        wasm._alphasmart_checkpoint_nvram();
-        const files = Object.fromEntries(nvramFiles[machine].map(name =>
-            [name, wasm.FS.readFile(`${nvramDir}/${name}`)]));
+        if (!wasm._alpha_checkpoint())
+            throw new Error(wasm.UTF8ToString(wasm._alpha_error()));
+        const [ram, flash] = nvramFiles[machine];
+        const files = {[ram]: wasm.FS.readFile("/ram"), [flash]: wasm.FS.readFile("/flash")};
         await session.save(files);
     }
 
@@ -336,39 +344,34 @@ byId("launch").addEventListener("submit", async event => {
     const started = performance.now();
     let nextSpeedUpdate = started;
     let speedTimeout;
-    speed.textContent = "Waiting for MAME…";
+    speed.textContent = "Waiting for Moira…";
     status.textContent = "Loading emulator…";
-    const args = [machine, "-noreadconfig", "-rompath", "/roms", "-nvram_directory", "/nvram",
-        "-window", "-video", "soft", "-sound", "none", "-skip_gameinfo"];
-    if (applet)
-        args.push("-applet", "/startup.os3kapp");
-    else if (defaultApplets)
-        args.push("-applet", "/betawise.os3kbundle");
     window.Module = {
         canvas,
-        arguments: args,
         locateFile: buildAsset,
         print,
         printErr: print,
-        preRun: [() => {
-            const fs = window.Module.FS;
-            fs.mkdirTree(`/roms/${machine}`);
-            for (const [name, bytes] of files)
-                fs.writeFile(`/roms/${machine}/${name}`, bytes);
+        preRun: [wasm => {
+            const fs = wasm.FS;
+            for (let index = 0; index < files.length; ++index)
+                fs.writeFile(["/small", "/system", "/font"][index], files[index][1]);
             if (applet)
-                fs.writeFile("/startup.os3kapp", applet);
-            if (defaultApplets)
-                fs.writeFile("/betawise.os3kbundle", defaultApplets);
-            if (savedSession || flash) {
-                fs.mkdirTree(nvramDir);
-                if (flash)
-                    fs.writeFile(`${nvramDir}/flashnv`, flash);
-                else
-                    for (const name of nvramFiles[machine])
-                        fs.writeFile(`${nvramDir}/${name}`, savedSession[name]);
+                fs.writeFile("/applets", applet);
+            else if (defaultApplets)
+                fs.writeFile("/applets", defaultApplets);
+            if (flash)
+                fs.writeFile("/flash", flash);
+            else if (savedSession) {
+                fs.writeFile("/ram", savedSession[nvramFiles[machine][0]]);
+                fs.writeFile("/flash", savedSession[nvramFiles[machine][1]]);
             }
         }],
-        onRuntimeInitialized() {
+        onBoardReady() {
+            const wasm = window.Module;
+            if (!wasm._alpha_start(machine === "asma3k", !!savedSession, !!flash)) {
+                this.onAbort(wasm.UTF8ToString(wasm._alpha_error()));
+                return;
+            }
             print(`WASM initialized in ${Math.round(performance.now() - started)} ms.`);
             byId("screen-placeholder").hidden = true;
             byId("runtime-info").hidden = false;
@@ -381,8 +384,10 @@ byId("launch").addEventListener("submit", async event => {
                 speed.textContent = "No speed samples received";
             }, 5000);
             canvas.focus();
+            runBrowser(wasm, canvas, machine === "asneo",
+                ratio => this.onSpeed(ratio, false), reason => this.onAbort(reason));
         },
-        onMameSpeed(ratio, paused) {
+        onSpeed(ratio, paused) {
             clearTimeout(speedTimeout);
             const now = performance.now();
             if (!machineRunning) {
@@ -398,7 +403,7 @@ byId("launch").addEventListener("submit", async event => {
             }
             if (now < nextSpeedUpdate)
                 return;
-            speed.textContent = paused ? "Paused" : `${(100 * ratio).toFixed(1)}%`;
+            speed.textContent = paused ? "Paused" : `${ratio.toFixed(1)}× capacity`;
             nextSpeedUpdate = now + 500;
         },
         onAbort(reason) {
@@ -408,11 +413,20 @@ byId("launch").addEventListener("submit", async event => {
             speed.textContent = "Unavailable";
             byId("diagnostics").hidden = false;
             restart.hidden = false;
-            status.textContent = `MAME stopped: ${reason}`;
+            status.textContent = `Emulator stopped: ${reason}`;
         },
     };
     const script = document.createElement("script");
     script.src = buildAsset("alphasmartweb.js");
+    script.onload = async () => {
+        const options = window.Module;
+        try {
+            window.Module = await window.createAlphaSmart(options);
+            options.onBoardReady();
+        } catch (error) {
+            options.onAbort(error.message);
+        }
+    };
     script.onerror = () => {
         session?.close();
         releaseSessionLock?.();

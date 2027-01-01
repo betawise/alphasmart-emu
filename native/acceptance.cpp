@@ -74,6 +74,13 @@ void CheckCalculator(Model model, const std::filesystem::path& folder,
     // Capture startup after the firmware has rebuilt the applet directory.
     // Keep the unmodified first restart for the cross-emulator test.
     if(editor) *editor = machine.Save();
+    // Reinstalling after another cold reopen can reuse the same firmware
+    // USB deadline. A duplicate must still complete without changing RAM
+    // or flash, rather than timing out while entering USB keyboard mode.
+    Emulator reopened(media, machine.Save());
+    const auto beforeDuplicate = reopened.Save();
+    reopened.AddApplet(package);
+    Require(reopened.Save() == beforeDuplicate, "reopened duplicate changed the session");
     Tap(machine, 88); // Applets
     Until(machine, "Calculator menu item", [&] {
         return Glyphs(machine, media, neo ? "Calculator 3.02" : "Calculator 3.01",

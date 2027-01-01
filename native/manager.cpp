@@ -13,6 +13,8 @@ using Block = std::span<const u8>;
 constexpr unsigned ManagerBlock = 1024;
 constexpr unsigned ManagerPacket = 8;
 constexpr unsigned UsbFrame = (Crystal + 999) / 1000;
+constexpr unsigned NeoUsbDeadline = 0x4356;
+constexpr unsigned NeoUsbMode = 0x13d02;
 
 class Manager {
     Machine& cpu;
@@ -193,17 +195,23 @@ public:
         const uint64_t ram = uint64_t(be32(applet.data()+8)) + be32(applet.data()+0x80);
         if(ram > board.ram.size()) throw std::runtime_error("Applet requires too much RAM");
         Wait("Firmware did not reach idle", [&] { return cpu.isStopped(); });
-        const auto previous = be32(board.ram.data()+0x4356);
         if(board.classic) {
             board.ez.d11.cable_attach();
             board.ez.d11.reset(true);
         } else {
+            // Installation runs on a disposable trial machine. Invalidate
+            // only its USB timeout so a fresh firmware write is observable:
+            // reopening can arm the same absolute deadline as the saved one.
+            // Failed or duplicate installs discard the trial, preserving
+            // the live session.
+            std::fill_n(board.ram.begin() + NeoUsbDeadline, 4, 0xff);
             board.usb.upstream(1, 0, 0, 0, nullptr, nullptr, 0);
         }
         Enumerate(4);
         Wait("Firmware did not enter USB keyboard mode", [&] {
             if(!board.classic)
-                return (board.ram[0x13d02] & 0x80) && be32(board.ram.data()+0x4356) != previous;
+                return (board.ram[NeoUsbMode] & 0x80) &&
+                       be32(board.ram.data() + NeoUsbDeadline) != 0xffffffff;
             constexpr std::string_view attached = "Attached to PC";
             return std::equal(attached.begin(), attached.end(), board.ez.lcd[0].text.begin());
         });

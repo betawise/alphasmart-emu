@@ -19,19 +19,16 @@ jobs:
     timeout-minutes: 90
     outputs:
       publish: ${{ steps.revisions.outputs.publish }}
-    env:
-      MAME_REPOSITORY: https://github.com/betawise/mame.git
     steps:
       - uses: actions/checkout@v5
       - name: Check revisions against the live site
         id: revisions
         shell: bash
         run: |
-          mame_sha=$(git ls-remote --exit-code "$MAME_REPOSITORY" refs/heads/alphasmart | cut -f1)
-          [[ "$mame_sha" =~ ^[a-f0-9]{40}$ ]]
-          web_sha=$(git ls-tree HEAD -- web patches/mame-web.patch build-web.sh pack-applets.py .github/workflows/pages.yml | git hash-object --stdin)
+          moira_sha=a029fe02f748ada12db04375f336a6c195825e0f
+          web_sha=$(git ls-tree HEAD -- web native build-web.sh pack-applets.py .github/workflows/pages.yml | git hash-object --stdin)
           revisions="$RUNNER_TEMP/emulator-revisions.txt"
-          printf '%s\n%s\n' "$mame_sha" "$web_sha" > "$revisions"
+          printf '%s\n%s\n' "$moira_sha" "$web_sha" > "$revisions"
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             live="$RUNNER_TEMP/deployed-emulator-revisions.txt"
             status=$(curl --silent --show-error --location --retry 2 --max-time 20 \
@@ -49,7 +46,7 @@ jobs:
               *) echo "Could not read deployed revisions (HTTP $status)." >&2; exit 1 ;;
             esac
           fi
-          printf 'publish=true\nmame_sha=%s\n' "$mame_sha" >> "$GITHUB_OUTPUT"
+          printf 'publish=true\n' >> "$GITHUB_OUTPUT"
       - name: Download the BetaWise applet release
         if: steps.revisions.outputs.publish == 'true'
         run: |
@@ -58,7 +55,6 @@ jobs:
       - name: Install Emscripten and build the site
         if: steps.revisions.outputs.publish == 'true'
         env:
-          MAME_EXPECTED_SHA: ${{ steps.revisions.outputs.mame_sha }}
           JOBS: "2"
           BETAWISE_APPLETS_ZIP: ${{ runner.temp }}/betawise-applets.zip
         run: |

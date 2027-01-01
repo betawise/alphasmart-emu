@@ -173,6 +173,20 @@ if(MOIRA_68000_ONLY)
 endif()
 add_test(NAME mc68000-timing COMMAND timing-test)
 
+if(EMSCRIPTEN)
+    add_executable(alphasmartweb web.cpp)
+    target_link_libraries(alphasmartweb PRIVATE alphafiles)
+    target_compile_options(alphacore PRIVATE -fexceptions)
+    target_compile_options(alphafiles PRIVATE -fexceptions)
+    target_compile_options(moira PRIVATE -fexceptions)
+    target_compile_options(alphasmartweb PRIVATE -fexceptions)
+    target_link_options(alphasmartweb PRIVATE --no-entry -fexceptions
+        "-sALLOW_MEMORY_GROWTH=1" "-sINITIAL_MEMORY=33554432"
+        "-sFORCE_FILESYSTEM=1" "-sENVIRONMENT=web,node"
+        "-sMODULARIZE=1" "-sEXPORT_NAME=createAlphaSmart"
+        "-sEXPORTED_RUNTIME_METHODS=['FS','UTF8ToString','HEAPU8']")
+endif()
+
 option(MOIRA_EXPERIMENTS "Build flat-memory instruction comparison tools" OFF)
 if(MOIRA_EXPERIMENTS)
     add_executable(acceptance-audit EXCLUDE_FROM_ALL acceptance.cpp emulator.cpp manager.cpp media.cpp files.cpp)

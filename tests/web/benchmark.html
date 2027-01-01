@@ -1,0 +1,234 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<meta charset="utf-8">
+<title>Disposable web acceptance</title>
+<label>Model <select id="model"><option>neo</option><option>as3000</option></select></label>
+<label>Backend <select id="backend"><option>mame</option><option>moira</option></select></label>
+<label>Private RAM and flash fixtures <input id="fixtures" type="file" multiple></label>
+<p>Use a separate test origin. Successful runs overwrite this origin's saved sessions.</p>
+<label><input id="disposable" type="checkbox"> This origin contains only disposable test sessions</label>
+<button id="run">Run benchmark</button>
+<canvas id="canvas" width="792" height="195" tabindex="0"></canvas>
+<pre id="result"></pre>
+<script type="module">
+import {firmwareCache} from "/firmware-cache.js";
+const byId = id => document.getElementById(id);
+const output = line => { byId("result").textContent += `${line}\n`; };
+const assert = (value, message) => { if (!value) throw Error(message); };
+const lua = `
+local machine = manager.machine
+local mem = machine.devices[":maincpu"].spaces.program
+local neo = machine.system.name == "asmaneo2"
+local doc = neo and 0x1529c or 0x4758
+local port = machine.ioport.ports[neo and ":ROW10" or ":COL.10"]
+local key
+for _, field in pairs(port.fields) do if field.mask == 0x40 then key = field end end
+local function check(count)
+    local expected = "ab"..string.rep("c", count)..string.char(0xa7)
+    for i = 1, #expected do
+        assert(mem:read_u8(doc+i-1) == expected:byte(i), "benchmark document mismatch")
+    end
+end
+local count, held = 0, false
+emu.register_frame_done(function()
+    local t = machine.time:as_double()
+    if count == 30 and t >= 31 then
+        check(count)
+        print("Verified 30 keystrokes")
+        count = 31
+    elseif count < 30 then
+        local start = 8 + count / 2
+        if held and t >= start + 0.1 then
+            key:clear_value()
+            count, held = count + 1, false
+        elseif not held and t >= start then
+            check(count)
+            key:set_value(1)
+            held = true
+        end
+    end
+end)`;
+async function saveLegacy(key, files) {
+    const db = await new Promise((resolve, reject) => {
+        const r = indexedDB.open("betawise-alphasmart-emu", 2);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+    });
+    try {
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction("nvram", "readwrite");
+            tx.objectStore("nvram").put(files, key);
+            tx.objectStore("nvram").delete(`${key}:moira-v1`);
+            tx.oncomplete = resolve;
+            tx.onabort = () => reject(tx.error);
+        });
+    } finally { db.close(); }
+}
+byId("run").onclick = async () => {
+    byId("run").disabled = true;
+    const model = byId("model").value, neo = model === "neo";
+    const key = neo ? "asneo" : "asma3k";
+    const backend = byId("backend").value;
+    try {
+        assert(byId("disposable").checked, "Confirm that this origin is disposable");
+        const files = Object.fromEntries(await Promise.all([...byId("fixtures").files]
+            .map(async f => [f.name, new Uint8Array(await f.arrayBuffer())])));
+        if (files.editor) {
+            const ramSize = neo ? 0x80000 : 0x40000;
+            assert(new TextDecoder().decode(files.editor.subarray(0,4)) === "ASM1" &&
+                files.editor.length === 12+ramSize+(neo ? 0x400000 : 0x100000),
+                "Wrong ASM1 editor geometry");
+            files.ram = files.editor.slice(12,12+ramSize);
+            files.flash = files.editor.slice(12+ramSize);
+            if (!neo) for (let i=0;i<ramSize;i+=2)
+                [files.ram[i],files.ram[i+1]] = [files.ram[i+1],files.ram[i]];
+        }
+        assert(files.ram && files.flash, "Select the private ram and flash fixture files");
+        const roms = await firmwareCache(key, "get");
+        assert(roms, "First cache this model's firmware in the disposable launcher");
+        let memory, initialized, verified = false;
+        let uncapped = false;
+        const start = performance.now(), canvas = byId("canvas");
+        const base = backend === "mame" ? "./mame/" : "/dist/";
+        const options = {
+            canvas,
+            locateFile: name => new URL(base + name, location.href).href,
+            instantiateWasm(imports, receive) {
+                WebAssembly.instantiateStreaming(fetch(options.locateFile("alphasmartweb.wasm")), imports)
+                    .then(({instance, module}) => {
+                        memory = Object.values(instance.exports).find(v => v instanceof WebAssembly.Memory);
+                        receive(instance, module);
+                    }).catch(error => output(`FAIL ${error.message}`));
+                return {};
+            },
+            print(line) {
+                output(line);
+                if (line.includes("Verified 30 keystrokes")) {
+                    verified = true;
+                    queueMicrotask(() => {
+                        Module._alphasmart_checkpoint_nvram();
+                        Module.pauseMainLoop();
+                        void finish().catch(e => output(`FAIL ${e.message}`));
+                    });
+                }
+            },
+            printErr: output,
+            onAbort: reason => output(`FAIL ${reason}`),
+            onMameSpeed() {
+                if (!uncapped) {
+                    assert(typeof _emscripten_set_main_loop_timing === "function", "Missing timing hook");
+                    _emscripten_set_main_loop_timing(2, 0);
+                    uncapped = true;
+                }
+            },
+        };
+        const names = neo ? ["ramnv", "flashnv"] : ["nvram", "flash"];
+        const mameNames = neo ? names : ["nvram", "flash_micron"];
+        const finish = async () => {
+            const wallMs = performance.now() - initialized;
+            const raw = backend === "mame"
+                ? mameNames.map(name => Module.FS.readFile(`/nvram/${neo ? "asmaneo2" : "asma3k"}/${name}`))
+                : [Module.FS.readFile("/ram"), Module.FS.readFile("/flash")];
+            const ram = raw[0].slice();
+            if (!neo) for (let i = 0; i < ram.length; i += 2)
+                [ram[i], ram[i+1]] = [ram[i+1], ram[i]];
+            const expected = new TextEncoder().encode("ab" + "c".repeat(30));
+            const document = neo ? 0x1529c : 0x4758;
+            for (let i = 0; i < 32; ++i) assert(ram[document+i] === expected[i], "Final document mismatch");
+            assert(ram[document+32] === 0xa7, "Missing document terminator");
+            assert(verified, "Missing guest-side keystroke verification");
+            await saveLegacy(key, Object.fromEntries(names.map((name, i) => [name, raw[i]])));
+            const metric = {model, backend, initializedMs: initialized-start,
+                guestSeconds:31, wallMs, capacity:31000/wallMs,
+                heapBytes:memory.buffer.byteLength, status:"passed"};
+            localStorage.setItem(`acceptance:${model}:${backend}`, JSON.stringify(metric));
+            window.testResult = metric;
+            output(`PASS ${JSON.stringify(metric)}`);
+        };
+        if (backend === "mame") {
+            options.arguments = [neo ? "asmaneo2" : "asma3k", "-noreadconfig",
+                "-rompath", "/roms", "-nvram_directory", "/nvram", "-window",
+                "-video", "soft", "-sound", "none", "-skip_gameinfo", "-nothrottle",
+                "-seconds_to_run", "32", "-autoboot_delay", "0", "-autoboot_script", "/benchmark.lua"];
+            options.preRun = [() => {
+                const fs = Module.FS, machine = neo ? "asmaneo2" : "asma3k";
+                fs.mkdirTree(`/roms/${machine}`);
+                fs.mkdirTree(`/nvram/${machine}`);
+                for (const [name, bytes] of roms) fs.writeFile(`/roms/${machine}/${name}`, bytes);
+                fs.writeFile(`/nvram/${machine}/${mameNames[0]}`, files.ram);
+                fs.writeFile(`/nvram/${machine}/${mameNames[1]}`, files.flash);
+                fs.writeFile("/benchmark.lua", lua);
+            }];
+            options.onRuntimeInitialized = () => { initialized = performance.now(); };
+            window.Module = options;
+            const script = document.createElement("script");
+            script.src = options.locateFile("alphasmartweb.js");
+            document.body.append(script);
+        } else {
+            const script = document.createElement("script");
+            script.src = options.locateFile("alphasmartweb.js");
+            await new Promise((resolve, reject) => {script.onload = resolve; script.onerror = reject; document.body.append(script);});
+            window.Module = await createAlphaSmart(options);
+            initialized = performance.now();
+            roms.forEach(([,bytes], i) => Module.FS.writeFile(["/small","/system","/font"][i], bytes));
+            Module.FS.writeFile("/ram", files.ram);
+            Module.FS.writeFile("/flash", files.flash);
+            const check = result => assert(result, Module.UTF8ToString(Module._alpha_error()));
+            check(Module._alpha_start(!neo, 1, 0));
+            canvas.width = Module._alpha_width();
+            canvas.height = Module._alpha_height();
+            const ctx = canvas.getContext("2d"), image = ctx.createImageData(canvas.width, canvas.height);
+            let ticks = 0, count = 0, held = false;
+            function runTo(milliseconds) {
+                const target = Math.floor(milliseconds * 32768 / 1000);
+                while (ticks < target) {
+                    const step = Math.min(256, target-ticks);
+                    check(Module._alpha_run(step));
+                    ticks += step;
+                }
+            }
+            const channel = new MessageChannel();
+            let frame = 0;
+            channel.port1.onmessage = async () => {
+                try {
+                    for (let end = Math.min(frame+1,31*60); frame < end; ++frame) {
+                        const ms = (frame+1)*1000/60;
+                        if (count < 30) {
+                            const press = 8000+count*500;
+                            if (!held && ms >= press) {
+                                runTo(press);
+                                const p = Module._alpha_ram()+(neo ? 0x1529c : 0x4758);
+                                assert(Module.HEAPU8[p+2+count] === 0xa7, "Document before key");
+                                Module._alpha_key(6,1);
+                                held = true;
+                            }
+                            if (held && ms >= press+100) {
+                                runTo(press+100);
+                                Module._alpha_key(6,0);
+                                held = false;
+                                ++count;
+                            }
+                        }
+                        runTo(ms);
+                        const p = Module._alpha_frame();
+                        for (let i=0;i<canvas.width*canvas.height;i++) {
+                            const ink=Module.HEAPU8[p+i],j=i*4;
+                            image.data[j]=ink?29:195; image.data[j+1]=ink?46:208;
+                            image.data[j+2]=ink?48:166; image.data[j+3]=255;
+                        }
+                        ctx.putImageData(image,0,0);
+                    }
+                    if (frame < 31*60) channel.port2.postMessage(0);
+                    else {
+                        verified = count === 30;
+                        check(Module._alpha_checkpoint());
+                        await finish();
+                        channel.port1.close(); channel.port2.close();
+                    }
+                } catch(error) { output(`FAIL ${error.message}`); channel.port1.close(); channel.port2.close(); }
+            };
+            channel.port2.postMessage(0);
+        }
+    } catch(error) { output(`FAIL ${error.message}`); }
+};
+</script>

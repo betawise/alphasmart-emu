@@ -43,10 +43,16 @@ export function firmwareCache(machine, action, files) {
 
 export async function openSessionCache(machine) {
     const db = await openStorage();
+    // Preserve the previous MAME session as a read-only migration backup.
+    const key = `${machine}:moira-v1`;
     return {
-        load: () => storageRequest(db, "nvram", machine, "get"),
-        clear: () => storageRequest(db, "nvram", machine, "delete"),
-        save: files => storageRequest(db, "nvram", machine, "put", files),
+        load: async () => await storageRequest(db, "nvram", key, "get")
+            ?? await storageRequest(db, "nvram", machine, "get"),
+        clear: async () => {
+            await storageRequest(db, "nvram", key, "delete");
+            await storageRequest(db, "nvram", machine, "delete");
+        },
+        save: files => storageRequest(db, "nvram", key, "put", files),
         close: () => db.close(),
     };
 }
