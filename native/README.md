@@ -242,7 +242,8 @@ checks that the 3000 rejects printer attachment.
 model's final contiguous applet slot, rejects an oversized package, and
 checks the protected tail and restart. For a private earlier Neo System
 3.2, 3.4, 3.7 or 3.8 SC pair, `acceptance MODEL DIR --earlier-boot` checks
-HID confirmation of the battery and restart dialogs and the updater handoff.
+the battery prompts, AlphaWord HID typing, and reopening the saved document.
+Supply an AlphaWord package compatible with the earlier System.
 Add `--startup-applet FILE` for a universal package not already in the
 AlphaWord-only flash to exercise saved-session WASM installation on all three.
 

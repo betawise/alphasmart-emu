@@ -78,10 +78,25 @@ void CheckEarlierBoot(Model model, const std::filesystem::path& folder) {
     Tap(device, 28);
     Until(device, "earlier firmware restart dialog", [&] { return dialog("Press the enter"); });
     Tap(device, 40);
-    Until(device, "earlier firmware updater after restart", [&] {
-        return Glyphs(device, media, "Attempting to enter the Updater Mode.", 0, 2);
+    Until(device, "earlier firmware editor after restart", [&] {
+        Require(!Glyphs(device, media, "Attempting to enter the Updater Mode.", 0, 2),
+                "earlier firmware reset into updater");
+        auto frame = device.Frame();
+        unsigned cursorInk = 0;
+        for(unsigned y = 0; y < 64; ++y) {
+            auto line = frame.begin() + y*device.Width();
+            if(std::find(line + (y < 16 ? 6 : 0), line + device.Width(), 1) != line + device.Width())
+                return false;
+            if(y < 16) cursorInk += std::count(line,line+6,1);
+        }
+        return cursorInk != 0;
     });
-    std::cout << ModelId(model) << " earlier firmware battery dialogs, HID and updater handoff passed\n";
+    Tap(device, 4);
+    Tap(device, 5);
+    Until(device, "earlier firmware HID typing", [&] { return Glyphs(device, media, "ab"); });
+    Emulator reopened(media, device.Save());
+    Until(reopened, "earlier firmware reopened document", [&] { return Glyphs(reopened, media, "ab"); });
+    std::cout << ModelId(model) << " earlier firmware boot, editor HID and reopen passed\n";
 }
 
 void CheckPrinter(Emulator& machine, const Media& media, const Bytes& calculator) {
@@ -217,6 +232,7 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
     Bytes boundaryApplet;
     if(flashBoundary) {
         boundaryApplet = ReadFile(folder / "calculator.os3kapp");
+        Require(boundaryApplet.size() >= 0x88, "incomplete boundary fixture package");
         auto padding = boundaryApplet;
         // Reserve the existing directory up to the last contiguous slot. The
         // real Manager must program the unmodified Calculator into that slot.
@@ -224,6 +240,7 @@ void Exercise(Model model, const std::filesystem::path& folder, unsigned port, b
         padding[21] = 0xfe;
         size_t start = AppletPosition(model, media.flash, padding);
         size_t end = AppletWritableEnd(model, media.flash) - boundaryApplet.size();
+        Require(end >= start + padding.size(), "not enough room for boundary fixture padding");
         padding.resize(end - start, 255);
         for(unsigned i = 0; i < 4; ++i) padding[4+i] = padding.size() >> (24-8*i);
         std::copy(boundaryApplet.end()-4, boundaryApplet.end(), padding.end()-4);

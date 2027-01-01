@@ -62,8 +62,18 @@ size_t AppletWritableEnd(Model model, const Bytes& flash) {
 }
 
 size_t AppletPosition(Model model, const Bytes& flash, const Bytes& applet) {
-    bool neo = IsNeo(model);
-    size_t pos = neo ? 0x70000 : 0x8000;
+    size_t pos = 0x8000;
+    if(IsNeo(model)) {
+        switch(IdentifyNeoSystem(flash)) {
+        case NeoSystem::V32: break; // Old directory below high-flash System.
+        case NeoSystem::V34: case NeoSystem::V37: case NeoSystem::V38SC:
+            pos = 0x50000;
+            break;
+        default:
+            pos = 0x70000;
+            break;
+        }
+    }
     size_t end = AppletWritableEnd(model, flash);
     auto valid = [](const uint8_t* p, size_t available) {
         if(available < 26 || be32(p) != 0xc0ffeead) return false;
