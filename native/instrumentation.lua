@@ -1,6 +1,11 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Firmware-free contract for the two Lua bindings.
 local path = os.tmpname()
+local temporary = os.getenv("TMPDIR")
+if temporary and temporary ~= "" then
+    os.remove(path)
+    path = temporary .. "/" .. path:match("[^/]+$")
+end
 local file = assert(io.open(path, "wb"))
 file:write(string.pack(">I4I4", 0x30000, 0x1000), string.rep("\255", 0x400000 - 8))
 file:close()

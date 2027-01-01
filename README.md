@@ -6,6 +6,9 @@ It provides a wxWidgets desktop application and the default headless runner
 for BetaWise. MAME remains the reference emulator
 and powers the browser build. Applet feature tests live in BetaWise.
 
+See the [alternative backend baseline](HISTORICAL-BACKENDS.md) for the
+verified MAME revision and historical experimental Unicorn dependency.
+
 ## Browser build
 
 The launcher builds from the committed `alphasmart` branch of
