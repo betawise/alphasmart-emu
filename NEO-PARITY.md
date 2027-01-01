@@ -156,9 +156,14 @@ differential browser run remain outside this result.
 
 1. Extend the shared ISP1161 tests to allocation, double buffering,
    isochronous transfers and guest-visible transaction errors.
-2. Exercise full stock firmware file beaming and IR printing. USB printing
-   is resolved for this parity effort by the stock AlphaWord acceptance on
-   both models; the MAME print comparison is optional.
+2. Full stock firmware file beaming and IR printing remain unqualified.
+   For a future beaming fixture, run two emulated Neos on a shared virtual
+   clock and route each UART's SIR pulses to the other receiver. Use stock
+   Beamer to send a known AlphaWord file in both Neo-to-Neo2 directions,
+   then reopen it and compare the received bytes. This can qualify the
+   emulated workflow; physical transceiver behavior still needs hardware.
+   USB printing is resolved for this parity effort by the stock AlphaWord
+   acceptance on both models; the MAME print comparison is optional.
 3. Qualify earlier systems' Manager workflows and compare the final-slot
    Manager fixture on the reference backend.
 4. Qualify further system behavior where firmware depends on it, including
