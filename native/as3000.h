@@ -158,9 +158,14 @@ struct As3000 {
         if(port == 0x431) return 16;
         if(port != 0x411 && port != 0x421) return latch[port];
         unsigned external = lcdInput;
-        if(port == 0x421)
+        unsigned direction = latch[port-1];
+        if(port == 0x421) {
             external = d11.vbus ? (d11.sda_r()*2 + d11.scl_r()*4) : 1;
-        return external ^ ((external ^ latch[port]) & latch[port-1]);
+            // On the selected open-drain lines even an output-high reads
+            // the actual pin, including the D11's ACK pulling SDA low.
+            direction &= ~(latch[0x423] & 6);
+        }
+        return external ^ ((external ^ latch[port]) & direction);
     }
 
     void Output(unsigned port, auto& latch) {
