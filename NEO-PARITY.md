@@ -145,9 +145,12 @@ The six observed handoff/ceiling pairs were, in that order:
 `40143e/800000`, `401328/5f0000`, `40143e/600000`, `401486/600000`,
 `401486/600000`, `40143e/600000`.
 
-No full BetaWise integration gate, complete earlier-system matrix or
-physical-device test has been run for this change. No new MAME build or
-three-model differential browser comparison is claimed.
+BetaWise `b4900da` passed the full private-ROM `make -j2 JOBS=2 check-with-rom`
+gate with the Moira runner built from the implementation at `ace27c5`.
+The run used the pinned BetaWise Moira core and disposable writable scratch
+for FlashCards and the other fixtures. The full integration gate (`check-all`),
+complete earlier-system matrix, physical-device tests, and a three-model
+differential browser run remain outside this result.
 
 ## Remaining parity work
 
