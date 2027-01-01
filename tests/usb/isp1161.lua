@@ -2,9 +2,10 @@
 -- SPDX-License-Identifier: BSD-3-Clause
 -- Drive the original 2005 SmallROM service keys. No guest memory writes.
 local exports = { name = "isp1161" }
+local done_path = assert(os.getenv("ISP1161_DONE"))
 
 function exports.startplugin()
-    local taps = {}
+    local taps, frame_subscription = {}, nil
     emu.register_prestart(function()
         local machine = manager.machine
         local cpu = machine.devices[":maincpu"]
@@ -37,7 +38,7 @@ function exports.startplugin()
             local pc = cpu.state.PC.value
             if pc >= 0x4015b6 and pc < 0x4015d0 then updater = true end
         end)
-        emu.register_frame_done(function()
+        local function on_frame()
             if release >= 0 then
                 for _, name in ipairs(chord) do key(name, false) end
                 if held and (release > held or updater) then
@@ -49,14 +50,15 @@ function exports.startplugin()
                     key(letters[held + 1], true)
                 end
             end
-            if updater then
-                local done = io.open("done", "r")
-                if done then
-                    done:close()
-                    machine:exit()
-                end
+            -- The host creates this marker only after the complete updater
+            -- exchange, so exit does not depend on a UART register trace.
+            local done = io.open(done_path, "r")
+            if done then
+                done:close()
+                machine:exit()
             end
-        end)
+        end
+        frame_subscription = emu.add_machine_frame_notifier(on_frame)
     end)
 end
 return exports

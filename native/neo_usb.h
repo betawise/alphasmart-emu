@@ -7,7 +7,10 @@
 
 namespace neo_usb {
 // DUSB wire status codes.
-enum class handshake : uint8_t { ack = 0, nak = 1, stall = 2, timeout = 3, pid_error = 7 };
+enum class handshake : uint8_t {
+    ack = 0, nak = 1, stall = 2, timeout = 3, toggle_mismatch = 6,
+    pid_error = 7, data_overrun = 9
+};
 struct reply { handshake status; uint16_t size = 0; };
 }
 
@@ -150,7 +153,7 @@ public:
         return (reg[6] & 8) && ((reg[10] & reg[12]) || (reg[11] & reg[13]));
     }
     void tick_1ms() {
-        if(legacy && legacy->Connected()) legacy->frame=(legacy->frame+1)&2047;
+        if(legacy) legacy->Tick();
         if(power && !suspended && Online()) reg[0x74/2] = (reg[0x74/2]+1) % 2048;
     }
 
@@ -219,8 +222,8 @@ public:
         }
     }
 
-    Result upstream(Byte op, Byte address, Byte endpoint, Byte, const Byte* out, Byte* in, Word n) {
-        if(legacy) return legacy->Packet(op,address,endpoint,out,in,n);
+    Result upstream(Byte op, Byte address, Byte endpoint, Byte flags, const Byte* out, Byte* in, Word n) {
+        if(legacy) return legacy->Packet(op,address,endpoint,flags,out,in,n);
         if(op == 16) {
             if(!in) return {pid_error};
             Byte state[] = {power, power && Online(), current, 0, 0, controller_interrupt(), suspended, 0};

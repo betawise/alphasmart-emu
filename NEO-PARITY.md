@@ -40,7 +40,7 @@ Offline injection also preserves the updater's compatibility segment at
 | --- | --- |
 | Board core | Explicit hardware profiles choose flash capacity and USB controller. Changing SmallROM does not change the chip. GPIO exposes cable state and the legacy interrupt. |
 | NOR | Implements 2 MiB ID/CFI and bottom-boot erase geometry. Unit coverage includes a 16 KiB boot-sector boundary. |
-| ISP1161 | Single-buffer device transfers exist. Unit tests cover chip ID, interrupt acknowledgement, FIFO ownership and odd-byte packing. |
+| ISP1161 | Shared MAME/Moira cases cover device transfers, toggles, retry without FIFO consumption, suspend/resume, SOF and disconnect. Both backends also pass the original SmallROM updater exchange. |
 | Instrumentation | Lua accepts public model IDs, with its old bool/argument-nine form retained. Python's `Board(image, model)` accepts either Neo; old `Neo(image)` callers retain geometry inference. |
 | Model API | Public IDs are `Neo`, `Neo2`, `3000`. Existing WASM numeric values remain 0=Neo2 and 1=3000; 2 selects Neo. |
 | Firmware assembly | Allocates the selected hardware capacity. Either Neo can load either supported SmallROM. |
@@ -53,17 +53,29 @@ Offline injection also preserves the updater's compatibility segment at
 The desktop firmware loader and Node WASM check also accept MAME's original
 `smallos3kneorom-2005.os3kos` filename as a fallback.
 
-USB coverage is not equivalent to MAME's ISP1161 implementation:
-[LegacyUsb](native/board/legacy-usb.h) does not model explicit DATA toggles,
-suspend/resume, or retry behavior to the extent covered by the historical
-[ISP1161 tests](tests/usb/isp1161.md). Host, isochronous and double-buffer
-operation are not qualified. The built-in Manager's enumeration, HID mode
-switch, upload, cancellation and duplicate handling now pass on original Neo.
-This does not close the lower-level USB protocol differences.
+The [shared ISP1161 cases](tests/usb/isp1161.md) qualify the common
+single-buffer, non-isochronous path. MAME also models FIFO allocation and
+double buffering, isochronous transfers and additional transaction-error
+register behavior that Moira does not yet model.
 
-Some historical controller test scripts still use `asneo1`/`asneo`; current
-MAME uses `asmaneo`/`asmaneo2`. Those scripts need compatibility updates before
-they can serve as a current differential gate.
+## Printing and communications
+
+The [NEO/NEO 2 manual](https://manualslib.com/manual/354048/Alphasmart-Neo.html)
+documents direct USB printing and infrared beaming. The
+[AlphaSmart 3000 guide](https://ib.bsb.br/alphasmart-3000-guide) documents
+direct serial/parallel printing with the appropriate cable and infrared
+printing on IR-equipped units. Its USB port is for connecting to a computer,
+not hosting a printer. The Neo family does not expose a user serial jack;
+the serial side of the UART is a board-level connection.
+
+| Path | MAME reference | Moira and next acceptance |
+| --- | --- | --- |
+| Neo2 direct USB printing | ISP1763 host scheduler and a mounted USB printer byte sink. | Port the host path and sink; print a known document and compare enumeration, status and job bytes. |
+| Neo direct USB printing | Original hardware supports it; the MAME Neo driver services the ISP1161 computer port and implements only downstream ID/scratch probes. | Needs a reference beyond the existing MAME board path: qualify ISP1161 host scheduling and printer traffic before claiming hardware support. |
+| Neo/Neo2 internal UART and IrDA | Two DragonBall UARTs with mountable wired serial and optical SIR byte-stream peers. | Only idle UART1 register behavior is implemented. Compare UART timing/FIFOs/IRQ and bidirectional SIR bytes first, then qualify firmware beaming and a separate IR printer peer. |
+| 3000 printing and infrared | The PDIUSBD11 computer connection is device-only; the current 3000 driver does not expose a serial/parallel printer sink or IR peer. | Separate hardware workflows beyond the current MAME reference; qualify with independent fixtures. |
+
+Neo2 RF printing is separate from direct USB and IrDA; RF remains out of scope.
 
 ## Checks run
 
@@ -80,6 +92,9 @@ The three-model implementation is exercised by
 - All three pass neotools document read/write and exact readback after cold
   reopen, plus real firmware Manager Calculator installation over the local
   emulated USB bridge.
+- The [MAME restart check](native/check-restart.py) reopens disposable
+  Moira-installed Calculator sessions on all three models and verifies
+  `123-45 = 78` in each guest.
 - Neo with newer SmallROM and Neo2 with original SmallROM pass offline boot,
   glyph, native ceiling and saved-document checks. USB on these mixed pairs
   is not qualified: the selected firmware driver may not match the hardware.
@@ -113,14 +128,15 @@ three-model differential browser comparison is claimed.
 
 ## Remaining parity work
 
-1. Close ISP1161 device-mode differences with deterministic component and
-   MAME differential tests, including retries, toggles and cable transitions.
-2. Extend firmware revision coverage beyond the pinned systems, including
+1. Extend the shared ISP1161 tests to allocation, double buffering,
+   isochronous transfers and guest-visible transaction errors.
+2. Qualify the Neo2 USB printer and Neo-family UART/SIR reference paths.
+3. Extend firmware revision coverage beyond the pinned systems, including
    HID tables, boot transitions and failure reporting for mismatched USB drivers.
-3. Extend full-flash Manager and MAME differential acceptance. The current
+4. Extend full-flash Manager and MAME differential acceptance. The current
    boundary test checks offline placement, not a firmware upload to every
    last-byte boundary.
-4. Run the full relevant BetaWise ROM gate before claiming parity.
+5. Run the full relevant BetaWise ROM gate before claiming parity.
 
 MAME names belong at compatibility boundaries, not in the new model API.
 In particular, existing browser `asneo` records describe Neo2, not Neo.

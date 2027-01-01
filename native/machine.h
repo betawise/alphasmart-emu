@@ -44,6 +44,22 @@ struct Board {
     DragonBall vz;
     Keyboard keys;
     NeoUsb usb;
+    // Unmounted VZ UART1: the SmallROM services its diagnostic transmitter
+    // before enabling USB. No serial peer or timed bit stream is attached.
+    std::array<u16,6> uart1{0, 2};
+    static constexpr unsigned Uart1Base = 0x900, Uart1End = 0x90c;
+
+    u16 ReadUart1(unsigned index) const {
+        if(index != 3) return uart1[index];
+        constexpr u16 CtsHigh = 0x0200, TxFifoReady = 0xe000;
+        return uart1[3] | CtsHigh | ((uart1[0] & 0x8000) ? TxFifoReady : 0);
+    }
+
+    void WriteUart1(unsigned index, u16 value, u16 mask) {
+        constexpr u16 writable[] = {0xffff, 0x2f3f, 0, 0x1900, 0xfcfc, 0x87ff};
+        auto& reg = uart1[index];
+        reg ^= (reg ^ value) & mask & writable[index];
+    }
     Lcd lcd[2];
     std::array<u8, 4096> gpio{};
     u8 edges = 0, pins = 0xff;
@@ -67,6 +83,7 @@ struct Board {
         if(storage) ram = storage->ram;
         usb = NeoUsb();
         if(model == Model::Neo) usb.legacy.emplace();
+        uart1 = {0, 2};
         keys.Load(flash, classic);
         if(!classic || !storage) std::copy_n(flash.begin(), classic ? 1024 : 256, ram.begin());
     }
@@ -177,7 +194,7 @@ struct Board {
         unsigned p = address & 4095;
         if(classic && (Port(p) || p < 512)) return ez.Input(p, gpio, keys);
         if(!Port(p)) {
-            u16 pair = vz.Read(p);
+            u16 pair = !classic && p >= Uart1Base && p < Uart1End ? ReadUart1((p-Uart1Base)/2) : vz.Read(p);
             return p % 2 ? pair : pair >> 8;
         }
         // Cable power is sampled at PB1, cable type at PF7.
@@ -204,7 +221,10 @@ struct Board {
         }
         if(!Port(p)) {
             unsigned shift = p % 2 ? 0 : 8;
-            vz.write_word(p, value << shift, 255 << shift);
+            if(!classic && p >= Uart1Base && p < Uart1End)
+                WriteUart1((p-Uart1Base)/2, value << shift, 255 << shift);
+            else
+                vz.write_word(p, value << shift, 255 << shift);
             return;
         }
         if(p == 0x410 || p == 0x408 || p == 0x440) keys.systemScan = true;

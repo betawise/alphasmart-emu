@@ -577,12 +577,13 @@ The cause and hardware response remain unqualified.
 The tested desktop is Debian wxGTK. Other platforms remain unverified.
 The AS3000 shares a subset of the VZ interrupt and timer implementation
 with the Neo and approximates EZ GPIO and LCD timing. The Neo cable-sense
-pins and byte lanes follow observed firmware access patterns. Older Neo
-boards with an ISP1161, infrared, serial peers, complete power management,
-bus faults and cycle-exact timing remain unqualified. Unsupported reads
-generally return ones and unsupported writes are ignored. The ISP1763A
-downstream printer port is unimplemented. Agreement with MAME is a
-software regression check and cannot establish physical hardware accuracy.
+pins and byte lanes follow observed firmware access patterns. The original
+Neo's [ISP1161 device tests](../tests/usb/isp1161.md) cover the SmallROM
+updater and selected single-buffer transfers. The downstream USB printer
+ports and UART/IrDA peers are not implemented; see the
+[peripheral inventory](../NEO-PARITY.md#printing-and-communications).
+Complete power management, bus faults and cycle-exact timing remain
+unqualified. Agreement with MAME cannot establish physical accuracy.
 
 ## Optional Lua test runner
 
