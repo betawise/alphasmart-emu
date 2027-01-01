@@ -38,7 +38,7 @@ async function browserStorage(storeName, key, action, files) {
 }
 
 export function firmwareCache(machine, action, files) {
-    return browserStorage("firmware", machine === "asneo" ? "neo" : machine, action, files);
+    return browserStorage("firmware", machine === "asmaneo2" ? "neo" : machine, action, files);
 }
 
 export async function openSessionCache(machine) {

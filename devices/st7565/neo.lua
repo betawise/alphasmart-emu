@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alpaxo Systems
 -- SPDX-License-Identifier: BSD-3-Clause
 -- Neo LCD firmware regression (tested with the July 2013 system ROM).
--- Supply the asneo ROMs, then run mame asneo -video none -sound none
+-- Supply the asmaneo2 ROMs, then run mame asmaneo2 -video none -sound none
 -- -nothrottle -seconds_to_run 30 -autoboot_script /path/to/alphasmart-emu/devices/st7565/neo.lua
 -- Use fresh -cfg_directory/-nvram_directory paths. Success prints PASS and
 -- exits; an assertion failure prints FAIL and exits without running later steps.

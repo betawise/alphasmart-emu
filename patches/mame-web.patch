@@ -143,7 +143,7 @@ diff --git a/src/mame/skeleton/alphasneo.cpp b/src/mame/skeleton/alphasneo.cpp
 +++ b/src/mame/skeleton/alphasneo.cpp
 @@ -474,7 +474,11 @@
  }
- static INPUT_PORTS_START( asneo )
+ static INPUT_PORTS_START( asmaneo2 )
      PORT_START("NOR_PROFILE")
 +#ifdef __EMSCRIPTEN__
 +    PORT_CONFNAME(0x01,0x01,"NEO NOR device candidate")

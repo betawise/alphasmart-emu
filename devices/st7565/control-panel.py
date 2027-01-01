@@ -34,7 +34,7 @@ def main():
     if args.output:
         output.mkdir(parents=True, exist_ok=False)
     rompath = os.pathsep.join(str(Path(p).resolve()) for p in args.rompath.split(os.pathsep))
-    command = [str(executable), "asneo", "-rompath", rompath, "-video", "none",
+    command = [str(executable), "asmaneo2", "-rompath", rompath, "-video", "none",
                "-sound", "none", "-nothrottle", "-seconds_to_run", "15",
                "-inipath", str(output), "-cfg_directory", str(output / "cfg"),
                "-nvram_directory", str(output / "nvram"), "-state_directory", str(output / "state"),
@@ -46,8 +46,8 @@ def main():
     manifest["rom_inputs"] = [
         {"path": str(p), "sha256": digest(p)}
         for directory in rompath.split(os.pathsep)
-        for name in ["asneo.zip", "asneo.7z", "asneo/os3kneorom.os3kos",
-                     "asneo/smallos3kneorom.os3kos"]
+        for name in ["asmaneo2.zip", "asmaneo2.7z", "asmaneo2/os3kneorom.os3kos",
+                     "asmaneo2/smallos3kneorom.os3kos"]
         if (p := Path(directory) / name).is_file()
     ]
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

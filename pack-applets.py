@@ -14,7 +14,7 @@ COMMON = (
 )
 MODELS = {
     "asma3k": (0x0B8000, COMMON),
-    "asneo": (0x18FC00, (*COMMON, "NeoFontTerminal.OS3KApp", "UCBLogo.OS3KApp")),
+    "asmaneo2": (0x18FC00, (*COMMON, "NeoFontTerminal.OS3KApp", "UCBLogo.OS3KApp")),
 }
 
 

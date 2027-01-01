@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Run with python3 tests/usb/isp1161.py PATH_TO_2005_SMALLROM ROMPATH.
 
-Pass --mixed to exercise the 2 MiB asneo1 with System 3.15 installed.
-ROMPATH must contain the unpacked asneo set. The default run also checks
+Pass --mixed to exercise the 2 MiB asmaneo with System 3.15 installed.
+ROMPATH must contain the unpacked asmaneo2 set. The default run also checks
 both boards with swapped SmallROMs. Neither updater test enters the main OS.
 """
 import hashlib
@@ -119,25 +119,25 @@ def check_controller(folder, machine, roms, image):
 
 
 def run(folder, small, roms, mixed):
-    machine = "asneo1"
+    machine = "asmaneo"
     image = bytearray(small.ljust(NEO1_SIZE, b"\xff"))
-    early = folder / "roms/asneo1"
+    early = folder / "roms/asmaneo"
     early.mkdir(parents=True)
     (early / "smallos3kneorom-2005.os3kos").write_bytes(small)
-    system = (roms / "asneo/os3kneorom.os3kos").read_bytes()
+    system = (roms / "asmaneo2/os3kneorom.os3kos").read_bytes()
     (early / "os3kneorom.os3kos").write_bytes(system)
     if mixed:
         assert hashlib.sha256(system).hexdigest() == "32fe55bb50c1b58326bd303f14973b8402ddf8bf6662b210e4d5e9f931c7e6c0"
         image[0x10000:0x70000] = system[:0x60000]
         image[0x6000:0x6400] = system[0x60000:0x60400]
         image[0x1ffc00:] = system[0x60400:]
-        # Leave NVRAM absent to exercise the default asneo1 seed.
+        # Leave NVRAM absent to exercise the default asmaneo seed.
         flash = folder / "nvram" / machine / "flashnv"
     else:
-        late = (roms / "asneo/smallos3kneorom.os3kos").read_bytes()
-        check_controller(folder / "neo1", "asneo1", folder / "roms",
+        late = (roms / "asmaneo2/smallos3kneorom.os3kos").read_bytes()
+        check_controller(folder / "neo1", "asmaneo", folder / "roms",
                          late.ljust(NEO1_SIZE, b"\xff"))
-        check_controller(folder / "neo2", "asneo", roms, small.ljust(NEO2_SIZE, b"\xff"))
+        check_controller(folder / "neo2", "asmaneo2", roms, small.ljust(NEO2_SIZE, b"\xff"))
         flash = saved_flash(folder, machine, image)
     plugin = folder / "plugins/isp1161"
     plugin.mkdir(parents=True)

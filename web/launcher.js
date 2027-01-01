@@ -11,7 +11,7 @@ function buildAsset(name) {
 
 const byId = id => document.getElementById(id);
 const roms = {
-    asneo: [
+    asmaneo2: [
         ["smallos3kneorom.os3kos", "78a3bcbb81773335f69c8964ff8a114e0d7712cf"],
         ["os3kneorom.os3kos", "30ebd3be9da12186b8f8146b251f0e21b95e74ad"],
     ],
@@ -35,7 +35,7 @@ const form = byId("launch");
 const restart = byId("restart");
 
 const saveSession = byId("save-session");
-const nvramFiles = {asneo: ["ramnv", "flashnv"], asma3k: ["nvram", "flash"]};
+const nvramFiles = {asmaneo2: ["ramnv", "flashnv"], asma3k: ["nvram", "flash"]};
 
 function hasLooseSelection(machine) {
     return roms[machine].some((_, index) => byId(romInputs[index]).files.length > 0);
@@ -45,7 +45,7 @@ function updateLabels() {
     const machine = byId("machine").value;
     byId("small-name").textContent = roms[machine][0][0];
     byId("system-name").textContent = roms[machine][1][0];
-    const neo = machine === "asneo";
+    const neo = machine === "asmaneo2";
     const installerSelected = neo && byId("manager").files.length > 0;
     byId("manager-label").hidden = !neo;
     byId("manager-help").hidden = !neo;
@@ -200,8 +200,8 @@ byId("launch").addEventListener("submit", async event => {
     const machine = byId("machine").value;
     const shouldRemember = storageAvailable && remember.checked;
     const cachedRoms = cachedFirmware.get(machine);
-    const manager = machine === "asneo" && byId("manager").files[0];
-    const flashFile = machine === "asneo" && byId("flash").files[0];
+    const manager = machine === "asmaneo2" && byId("manager").files[0];
+    const flashFile = machine === "asmaneo2" && byId("flash").files[0];
     const appletFile = byId("applet").files[0];
     let files, flash, applet;
     try {
