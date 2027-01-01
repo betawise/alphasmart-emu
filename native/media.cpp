@@ -6,25 +6,45 @@
 
 
 namespace standalone {
+namespace {
+bool ValidApplet(const uint8_t* bytes, size_t available) {
+    if(available < 26 || be32(bytes) != 0xc0ffeead) return false;
+    auto size = be32(bytes + 4);
+    if(size < 26 || (size & 1) || size > available) return false;
+    if(be32(bytes + size - 4) == 0xcafefeed) return true;
+    // Manager rounds the stored length to a longword, leaving the original
+    // footer before two erased bytes for a word-aligned input package.
+    return size >= 28 && !(size & 3) && be32(bytes + size - 6) == 0xcafefeed &&
+           bytes[size - 2] == 255 && bytes[size - 1] == 255;
+}
+}
+
+bool AppletMatches(const Bytes& flash, size_t position, const Bytes& applet) {
+    if(position > flash.size() || flash.size() - position < 26 ||
+       !ValidApplet(applet.data(), applet.size()) ||
+       be32(applet.data() + 4) != applet.size() ||
+       !ValidApplet(flash.data() + position, flash.size() - position)) return false;
+    const auto stored = flash.data() + position;
+    const auto size = be32(stored + 4);
+    if(size != applet.size() && size != ((applet.size() + 3) & ~size_t(3))) return false;
+    return std::equal(applet.begin() + 8, applet.end(), stored + 8) &&
+           std::all_of(stored + applet.size(), stored + size,
+                       [](uint8_t byte) { return byte == 255; });
+}
 
 size_t AppletPosition(Model model, const Bytes& flash, const Bytes& applet) {
     bool neo = model == Model::Neo;
     size_t pos = neo ? 0x70000 : 0x8000;
     size_t end = neo ? 0x1ffc00 : 0xc0000;
-    auto valid = [](const uint8_t* p, size_t available) {
-        if(available < 26 || be32(p) != 0xc0ffeead) return false;
-        auto size = be32(p + 4);
-        return size >= 26 && !(size & 1) && size <= available && be32(p + size - 4) == 0xcafefeed;
-    };
-    if(flash.size() < end || !valid(applet.data(), applet.size()) ||
+    if(flash.size() < end || !ValidApplet(applet.data(), applet.size()) ||
        be32(applet.data() + 4) != applet.size()) {
         throw std::runtime_error("Invalid SmartApplet package");
     }
     while(end - pos >= 4 && be32(&flash[pos]) == 0xc0ffeead) {
-        if(!valid(&flash[pos], end - pos)) throw std::runtime_error("Invalid applet directory");
+        if(!ValidApplet(&flash[pos], end - pos)) throw std::runtime_error("Invalid applet directory");
         auto size = be32(&flash[pos + 4]);
         if(std::equal(applet.begin() + 20, applet.begin() + 22, flash.begin() + pos + 20)) {
-            if(size == applet.size() && std::equal(applet.begin(), applet.end(), flash.begin() + pos)) return pos;
+            if(AppletMatches(flash, pos, applet)) return pos;
             throw std::runtime_error("Another applet has this ID");
         }
         pos += size;

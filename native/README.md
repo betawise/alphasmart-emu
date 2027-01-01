@@ -51,6 +51,8 @@ disconnects external USB and uses an [in-process USB host](manager.cpp)
 to ask the firmware to install the package on a copy of the session.
 The firmware programs flash and registers the applet in RAM. After
 verification the desktop restarts and saves the updated session.
+Verification permits the firmware's longword-rounded length and two erased
+bytes after a word-aligned package's footer; all payload bytes must match.
 Cancellation or a failed transfer leaves the original RAM and flash intact.
 This path needs neither neotools nor a USB/IP connection.
 

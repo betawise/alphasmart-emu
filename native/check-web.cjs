@@ -95,8 +95,28 @@ async function main() {
     check(wasm._alpha_checkpoint());
     const afterRestart = wasm.FS.readFile("/flash");
     if (startupApplet) {
-        assert(Buffer.from(afterRestart).includes(fs.readFileSync(startupApplet)),
+        const source = fs.readFileSync(startupApplet);
+        const expected = Buffer.alloc((source.length + 3) & ~3, 255);
+        source.copy(expected);
+        expected.writeUInt32BE(expected.length, 4);
+        assert(Buffer.from(afterRestart).includes(expected),
             "startup applet missing after saved-session install");
+        const beforeDuplicate = wasm.FS.readFile("/ram");
+        // Compare two identical cold starts: Neo reloads its vector table
+        // from flash before either start attempts applet installation.
+        wasm.FS.unlink("/applets");
+        check(wasm._alpha_start(+classic, 1, 0));
+        check(wasm._alpha_checkpoint());
+        const withoutDuplicate = wasm.FS.readFile("/ram");
+        wasm.FS.writeFile("/ram", beforeDuplicate);
+        wasm.FS.writeFile("/flash", afterRestart);
+        wasm.FS.writeFile("/applets", source);
+        check(wasm._alpha_start(+classic, 1, 0));
+        check(wasm._alpha_checkpoint());
+        assert.deepEqual(wasm.FS.readFile("/flash"), afterRestart,
+            "duplicate startup applet changed flash");
+        assert.deepEqual(wasm.FS.readFile("/ram"), withoutDuplicate,
+            "duplicate startup applet changed RAM");
     } else {
         assert.deepEqual(afterRestart, beforeRestart);
     }

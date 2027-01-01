@@ -97,7 +97,7 @@ void Emulator::AddApplet(const Bytes& applet, const Progress& progress) {
     Emulator trial(media, Save());
     if(!InstallWithManager(trial.state->cpu, applet, progress)) return;
     auto& installed = trial.state->cpu.board.flash;
-    if(!std::equal(applet.begin(), applet.end(), installed.begin()+pos))
+    if(!AppletMatches(installed, pos, applet))
         throw std::runtime_error("Manager did not program the complete applet");
     trial.Reset();
     state.swap(trial.state);

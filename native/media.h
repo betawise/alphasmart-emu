@@ -28,4 +28,5 @@ struct Storage {
 Media Assemble(Model model, const Bytes& small, const Bytes& system,
                const Bytes& word, const Bytes& font = {});
 std::size_t AppletPosition(Model model, const Bytes& flash, const Bytes& applet);
+bool AppletMatches(const Bytes& flash, std::size_t position, const Bytes& applet);
 }
