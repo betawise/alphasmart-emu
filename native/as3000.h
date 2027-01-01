@@ -80,8 +80,12 @@ struct CharacterLcd {
     bool enabled = false, cursor = false, blink = false, graphics = false;
     bool four = false, second = false, increment = true;
     uint8_t shift = 0, address = 0, high = 0, input = 0;
+    unsigned busy = 0;
+    static constexpr unsigned CpuHz = 16000000, LcdHz = 270000;
     CharacterLcd() { text.fill(' '); }
 
+    void SetBusy(unsigned clocks) { busy = (clocks*CpuHz + LcdHz-1)/LcdHz; }
+    void Tick(unsigned cycles) { busy -= std::min(busy, cycles); }
     void Advance() {
         address = (address + (increment ? 1 : -1)) & (graphics ? 63 : 127);
     }
@@ -94,7 +98,7 @@ struct CharacterLcd {
         second = four && !second;
         if(read) {
             if(!low) {
-                input = data ? (graphics ? custom[address] : text[address]) : address;
+                input = data ? (graphics ? custom[address] : text[address]) : (address | (busy ? 128 : 0));
             }
             if(data && !second) Advance();
             return low ? input & 15 : input >> 4;
@@ -102,6 +106,7 @@ struct CharacterLcd {
         if(!low) high = port << 4;
         if(second) return 0;
         uint8_t value = high | (low ? port & 15 : 0);
+        SetBusy(!data && (value == 1 || value == 2 || value == 3) ? 410 : 10);
         if(data) {
             if(graphics) custom[address] = value;
             else text[address] = value;
@@ -135,9 +140,15 @@ struct As3000 {
     alphasmart_usb_chip d11;
     std::vector<uint8_t> font;
     uint8_t matrixHigh = 0, lcdInput = 0;
+    uint8_t systemControl = 0x0c;
+    static constexpr uint8_t BusTimeoutEnable = 0x10, BusTimeout = 0x80;
+    void WriteSystemControl(uint8_t data) {
+        systemControl = (systemControl & 0xe0 & ~data) | (data & 0x1d);
+    }
     // PA0..6 select rows 1..7. The external latch at 600000
     // selects rows 9..15 and row zero. All selects are active low.
     uint8_t Input(unsigned port, const auto& latch, const auto& keyboard) const {
+        if(!port) return systemControl;
         if(port >= 4 && port < 8) return 1;
         if(port == 0x419) {
             unsigned lines = (matrixHigh << 8) | (latch[0x401] & 127);
@@ -153,6 +164,7 @@ struct As3000 {
     }
 
     void Output(unsigned port, auto& latch) {
+        if(!port) WriteSystemControl(latch[port]);
         if(port == 0x411) {
             auto bus = latch[port];
             if(bus & 64) lcdInput = lcd[0].Strobe(bus);

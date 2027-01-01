@@ -58,11 +58,61 @@ void Test(Machine& cpu) {
     if(cpu.getD(0) != 81 || cpu.getD(1) || cpu.getPC() != pc + 2)
         throw std::runtime_error("loop result mismatch");
 }
+
+void BusTimeout() {
+    auto cpu = std::make_unique<Machine>();
+    cpu->board.classic = true;
+    cpu->Store<true>(2, 0x3000);
+    cpu->Store<true>(6, 0x1000);
+    cpu->Store<true>(10, 0x1100); // Bus-error vector.
+    cpu->Store<true>(0x1000, 0x3039); // MOVE.W $30000000,D0
+    cpu->Store<true>(0x1002, 0x3000);
+    cpu->Store<true>(0x1004, 0);
+    cpu->Store<true>(0x1006, 0x60fe);
+    cpu->Store<true>(0x1100, 0x60fe);
+    cpu->Start();
+    cpu->Step();
+    if(cpu->getPC() != 0x1006 || (cpu->getD(0) & 0xffff) != 0xffff)
+        throw std::runtime_error("disabled AS3000 timeout did not return open bus");
+    cpu->Start();
+    cpu->Store<false>(0xfffff000, 0x1c);
+    auto before = cpu->getClock();
+    cpu->Step();
+    if(cpu->getPC() != 0x1100 || cpu->getSP() != 0x2ff2 ||
+       cpu->Fetch<true>(0x2ff4) != 0x3000 || cpu->Fetch<true>(0x2ff6) != 0 ||
+       cpu->getClock() - before < 128 || cpu->Fetch<false>(0xfffff000) != 0x9c)
+        throw std::runtime_error("AS3000 timeout did not deliver a 68000 bus-error frame");
+    cpu->Store<false>(0xfffff000, 0x9c);
+    if(cpu->Fetch<false>(0xfffff000) != 0x1c)
+        throw std::runtime_error("AS3000 timeout flag did not clear");
+}
+
+void Watchdog() {
+    auto cpu = std::make_unique<Machine>();
+    auto& board = cpu->board;
+    constexpr std::array<u8,8> vectors{0,3,0,0,0,0x40,0x10,0};
+    std::copy(vectors.begin(),vectors.end(),board.flash.begin());
+    board.flash[0x1000] = 0x60;
+    board.flash[0x1001] = 0xfe;
+    board.ram[0x1234] = 0x61;
+    board.usb.AttachPrinter(true);
+    board.vz.write_word(0xb0a, 1, 0xff);
+    for(unsigned edge = 0; edge < 2*Crystal-1; ++edge) board.vz.advance_clk32();
+    if(board.vz.watchdog_trip()) throw std::runtime_error("watchdog reset too early");
+    board.vz.advance_clk32();
+    board.ticks = 2*Crystal;
+    cpu->Step();
+    if(cpu->getPC() != 0x401000 || cpu->getSP() != 0x30000 || board.vz.watchdog_trip() ||
+       board.ram[0x1234] != 0x61 || board.ticks != 2*Crystal || !board.usb.printer.Attached())
+        throw std::runtime_error("Neo watchdog did not reset while preserving battery-backed state");
+}
 }
 
 int main() try {
     auto cpu = std::make_unique<Machine>();
     Test(*cpu);
+    BusTimeout();
+    Watchdog();
     return 0;
 } catch(const std::exception& error) {
     std::cerr << error.what() << '\n';

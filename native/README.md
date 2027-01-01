@@ -584,13 +584,17 @@ The cause and hardware response remain unqualified.
 
 The tested desktop is Debian wxGTK. Other platforms remain unverified.
 The AS3000 shares a subset of the VZ interrupt and timer implementation
-with the Neo and approximates EZ GPIO and LCD timing. The Neo cable-sense
+with the Neo and approximates EZ GPIO and LCD timing, including the KS0066
+busy flag at the reference controller clock. Moira raises a 68000 bus error
+for the 3000 SmallROM's bus-monitor test aperture when the monitor is enabled.
+The Neo cable-sense
 pins and byte lanes follow observed firmware access patterns. The original
 Neo's [ISP1161 device tests](../tests/usb/isp1161.md) cover the SmallROM
 updater and selected single-buffer transfers. Lua exposes timed serial and
 optical peers for both Neo UARTs; see the
 [peripheral inventory](../NEO-PARITY.md#printing-and-communications).
-Complete power management, bus faults and cycle-exact timing remain
+The DragonBall models the PLL's sticky lock and watchdog reset; complete
+low-power and cycle-exact behavior and other bus fault sources remain
 unqualified. Agreement with MAME cannot establish physical accuracy.
 
 ## Optional Lua test runner

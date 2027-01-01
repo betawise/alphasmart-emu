@@ -44,7 +44,7 @@ class DragonBall {
     void Second() {
         auto& wd = At(Watch);
         if(wd & 1) {
-            wd ^= 0x100;
+            wd = (wd & ~0x300) | (((wd >> 8) + 1) & 1) << 8;
             if(!(wd & 0x100)) {
                 if(wd & 2) wd |= 0x80;
                 else expired = true;
@@ -195,7 +195,8 @@ public:
         switch(a) {
         case Pll: store(cell,0x3fbb); Reclock(); break;
         case Synth:
-            if(!(cell & 0x4000)) store(cell,0x4fff);
+            if(!(cell & 0x4000)) store(cell,0x0fff);
+            cell |= value & mask & 0x4000;
             Reclock();
             break;
         case Vector: store(cell,0xf800); break;
@@ -217,7 +218,8 @@ public:
             break;
         case Watch:
             store(cell,3);
-            cell &= ~(mask & (0x300 | (value & 128)));
+            if(mask & 0x300) cell &= ~0x300;
+            cell &= ~(mask & value & 128);
             break;
         case Clock: store(cell,0xa0); break;
         case Enable: store(cell,0xff3f); break;

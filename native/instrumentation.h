@@ -112,22 +112,22 @@ struct Instrumented : Machine {
 
 #ifndef ALPHA_UNICORN
     u16 read16(u32 address) const override {
-        return Notify(false, address, Fetch<true>(address), 0xffff);
+        return Notify(false, address, Machine::read16(address), 0xffff);
     }
 
     u8 read8(u32 address) const override {
-        auto data = Notify(false, address & ~1u, Fetch<false>(address) * 257,
+        auto data = Notify(false, address & ~1u, Machine::read8(address) * 257,
                            address % 2 ? 0xff : 0xff00);
         return address % 2 ? data : data >> 8;
     }
 
     void write16(u32 address, u16 value) const override {
-        Store<true>(address, Notify(true, address, value, 0xffff));
+        Machine::write16(address, Notify(true, address, value, 0xffff));
     }
 
     void write8(u32 address, u8 value) const override {
         auto data = Notify(true, address & ~1u, value * 257, address % 2 ? 0xff : 0xff00);
-        Store<false>(address, address % 2 ? data : data >> 8);
+        Machine::write8(address, address % 2 ? data : data >> 8);
     }
 
     void Resume(u32 pc) {

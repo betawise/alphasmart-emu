@@ -291,6 +291,17 @@ public:
         bytes.swap(output);
         return bytes;
     }
+    void Restart() {
+        auto format = peer.format;
+        auto captured = TakeOutput();
+        bool mounted = attached;
+        *this = VzUart(second);
+        attached = mounted;
+        cts = !attached;
+        peer.format = format;
+        peer.Drive(true);
+        output.swap(captured);
+    }
     double Deadline() const { return std::min({uart.Deadline(), peer.Deadline(), age}); }
     void Advance(double elapsed) {
         for(double next = Deadline(); next <= elapsed; next = Deadline()) {

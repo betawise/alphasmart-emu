@@ -37,6 +37,23 @@ void Clocks() {
     Check(chip.irq_at_level(4) && chip.Read(0xb0e) == 0xff3e, "alarm or RTI");
     chip.write_word(0xb0e, 4, 255);
     Check(!chip.active() && chip.Read(0xb0e) == 0xff3a, "RTC write-one clear");
+    chip.write_word(0x202, 0x4000, 0xff00);
+    auto locked = chip.Read(0x202);
+    chip.write_word(0x202, 0, 0xffff);
+    Check((locked & 0x4000) && chip.Read(0x202) == locked, "PLL lock must remain set");
+}
+
+void LcdBusy() {
+    CharacterLcd lcd;
+    lcd.Strobe(2); // Enter four-bit mode.
+    lcd.Strobe(0);
+    lcd.Strobe(1); // Clear display.
+    Check(lcd.Strobe(16) == 8 && lcd.Strobe(16) == 0, "KS0066 busy and address lanes");
+    constexpr unsigned clearCycles = (410*CharacterLcd::CpuHz + CharacterLcd::LcdHz-1)/CharacterLcd::LcdHz;
+    lcd.Tick(clearCycles-1);
+    Check(lcd.Strobe(16) == 8 && lcd.Strobe(16) == 0, "KS0066 clear finished too early");
+    lcd.Tick(1);
+    Check(lcd.Strobe(16) == 0 && lcd.Strobe(16) == 0, "KS0066 remained busy after clear");
 }
 
 void Serial() {
@@ -213,6 +230,7 @@ void Models() {
 
 int main() try {
     Clocks();
+    LcdBusy();
     Serial();
     Nor();
     Packages();

@@ -161,7 +161,10 @@ struct Board {
     // Integrate peripheral clocks at instruction boundaries. A read of TCN
     // never advances time. Process every compare even for short periods.
     void Advance(unsigned cycles) {
-        if(classic) ez.nor.Advance(flash, cycles);
+        if(classic) {
+            ez.nor.Advance(flash, cycles);
+            for(auto& display : ez.lcd) display.Tick(cycles);
+        }
         unsigned hz = ClockHz();
         if(!classic) {
             for(unsigned channel = 0; channel < uart.size(); ++channel) {
@@ -171,9 +174,9 @@ struct Board {
                 UpdateUartInterrupt(channel);
             }
         }
-        crystalPhase += cycles * Crystal;
-        while(crystalPhase >= hz) {
-            crystalPhase -= hz;
+        uint64_t phase = crystalPhase + uint64_t(cycles) * Crystal;
+        while(phase >= hz) {
+            phase -= hz;
             ++ticks;
             vz.advance_clk32();
             usbPhase += 1000;
@@ -182,13 +185,31 @@ struct Board {
                 if(!classic) usb.tick_1ms();
                 else if(ez.d11.connected()) ez.d11.frame = (ez.d11.frame + 1) & 2047;
             }
-            if(vz.watchdog_trip()) {
-                throw std::runtime_error("watchdog");
-            }
         }
+        crystalPhase = phase;
         if(vz.timer_state(0).ctl & 1) AdvanceTimer(0, cycles, hz);
         if(vz.timer_state(1).ctl & 1) AdvanceTimer(1, cycles, hz);
         vz.set_pending(0x100000, UsbInterrupt());
+    }
+
+    void ResetAfterWatchdog() {
+        Board fresh;
+        fresh.model = model;
+        fresh.classic = classic;
+        fresh.ram = std::move(ram);
+        fresh.flash = std::move(flash);
+        fresh.ez.font = std::move(ez.font);
+        fresh.ticks = ticks;
+        fresh.keys = keys;
+        fresh.keys.systemScan = false;
+        if(model == Model::Neo) fresh.usb.legacy.emplace();
+        fresh.usb.printer = std::move(usb.printer);
+        fresh.usb.printer.ResetBus();
+        fresh.uart = std::move(uart);
+        for(auto& channel : fresh.uart) channel.Restart();
+        if(!classic) std::copy_n(fresh.flash.begin(), 256, fresh.ram.begin());
+        *this = std::move(fresh);
+        UpdateKeys(false);
     }
 
     void AdvanceTimer(unsigned i, unsigned cycles, unsigned hz) {
@@ -389,14 +410,33 @@ public:
     }
 
 #if !defined(ALPHA_MUSASHI) && !defined(ALPHA_UNICORN)
-    u8 read8(u32 address) const override { return Fetch<false>(address); }
-    u16 read16(u32 address) const override { return Fetch<true>(address); }
+    void CheckBusTimeout(u32 address) const {
+        if(!board.classic || address - 0x30000000u >= 0x10000 ||
+           !(board.ez.systemControl & As3000::BusTimeoutEnable)) return;
+        board.ez.systemControl |= As3000::BusTimeout;
+        const_cast<Machine*>(this)->setClock(getClock() + 128);
+        throw moira::BusError(address);
+    }
+    u8 read8(u32 address) const override {
+        CheckBusTimeout(address);
+        return Fetch<false>(address);
+    }
+    u16 read16(u32 address) const override {
+        CheckBusTimeout(address);
+        return Fetch<true>(address);
+    }
     u32 read32(u32 address) const override {
         u32 high = read16(address);
         return (high << 16) | read16(address+2);
     }
-    void write8(u32 address, u8 value) const override { Store<false>(address,value); }
-    void write16(u32 address, u16 value) const override { Store<true>(address,value); }
+    void write8(u32 address, u8 value) const override {
+        CheckBusTimeout(address);
+        Store<false>(address,value);
+    }
+    void write16(u32 address, u16 value) const override {
+        CheckBusTimeout(address);
+        Store<true>(address,value);
+    }
     void write32(u32 address, u32 value) const override {
         write16(address,value >> 16);
         write16(address+2,value);
@@ -411,6 +451,11 @@ public:
 
 #ifndef ALPHA_UNICORN
     void Step() {
+        if(board.vz.watchdog_trip()) {
+            board.ResetAfterWatchdog();
+            Start();
+            return;
+        }
         int level = board.vz.active() ? 6 : 0;
         while(level && !board.vz.irq_at_level(level)) {
             --level;
