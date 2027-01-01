@@ -331,7 +331,7 @@ public:
             if(attached && uart.Pin() != uartPin) peer.Input(uart.Pin() ^ (peer.format.sirRx && uart.format.sirTx));
             if(Receiving() && uart.Pin() != uartPin && (regs[4] & 0x10)) uart.Input(!uart.Pin());
             if(attached && Receiving() && peer.Pin() != peerPin && !(regs[4] & 0x1010))
-                uart.Input(peer.Pin() ^ (uart.format.sirRx && peer.format.sirTx));
+                uart.Input(peer.Pin());
             StartFrames();
         }
         uart.Age(elapsed);

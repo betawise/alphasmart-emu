@@ -67,7 +67,7 @@ void Serial() {
         unsigned baud = board.ClockHz() / (16*2*54);
         uart.Attach(baud, channel == 1, 8, false, false);
         machine.write16(base+2, 0x010b);
-        machine.write16(base+8, channel ? 0x0060 : 0x0040);
+        machine.write16(base+8, channel ? 0x0068 : 0x0040);
         machine.write16(base, 0xe188);
         machine.write16(base+6, 0x00a5);
         constexpr u8 incoming[] = {0x00, 0x96, 0xff};
