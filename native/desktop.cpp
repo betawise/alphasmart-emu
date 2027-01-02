@@ -70,8 +70,8 @@ unsigned Usage(int key, bool neo) {
     }
 }
 
-enum { NeoFolder = wxID_HIGHEST+1, ClassicFolder, InstallFile, Restart,
-       Pause, Fast, AttachCable, Unplug, SaveCopy };
+enum { NeoFolder = wxID_HIGHEST+1, Neo2Folder, ClassicFolder, InstallFile, Restart,
+       Pause, Fast, AttachCable, Unplug, SaveCopy, AttachPrinter, PrintKey, SavePrintout };
 
 class Desktop final : public wxFrame {
     wxTimer timer{this};
@@ -101,7 +101,7 @@ class Desktop final : public wxFrame {
 
     void Key(wxKeyEvent& event) {
         if(!machine) return;
-        unsigned usage = Usage(event.GetKeyCode(), machine->Device() == Model::Neo);
+        unsigned usage = Usage(event.GetKeyCode(), IsNeo(machine->Device()));
         if(!usage) { event.Skip(); return; }
         if(event.GetEventType() == wxEVT_KEY_DOWN) PressKey(usage, true);
         else if(pressed.count(usage)) pressed[usage].held = false;
@@ -186,7 +186,7 @@ class Desktop final : public wxFrame {
 
     void UpdateTitle() {
         wxString title = AppTitle;
-        title += machine->Device() == Model::Neo ? " - Neo" : " - 3000";
+        title += " - " + wxString::FromUTF8(std::string(ModelId(machine->Device())));
         if(!session.empty()) title += " - " + session;
         SetTitle(title);
     }
@@ -202,14 +202,15 @@ class Desktop final : public wxFrame {
                 return;
             }
             if(id == wxID_ABOUT) {
-                wxMessageBox("AlphaSmart Emulator for Neo and 3000\n"
+                wxMessageBox("AlphaSmart Emulator for Neo, Neo2 and 3000\n"
                              "Powered by the Moira 68k CPU core by Dirk W. Hoffmann.",
                              AppTitle, wxOK | wxICON_INFORMATION, this);
-            } else if(id == NeoFolder || id == ClassicFolder) {
+            } else if(id == NeoFolder || id == Neo2Folder || id == ClassicFolder) {
                 wxDirDialog choose(this, "Select the folder containing both OS files and AlphaWord Plus",
                                    {}, wxDD_DIR_MUST_EXIST);
                 if(choose.ShowModal() == wxID_OK)
-                    Open(id == NeoFolder ? Model::Neo : Model::AS3000, choose.GetPath(), {});
+                    Open(id == NeoFolder ? Model::Neo : id == Neo2Folder ? Model::Neo2 : Model::AS3000,
+                         choose.GetPath(), {});
             } else if(machine) {
                 if(id == wxID_SAVE) Save(session);
                 if(id == wxID_OPEN) {
@@ -247,15 +248,35 @@ class Desktop final : public wxFrame {
                     machine->Reset();
                 }
                 if(id == AttachCable) {
-                    bool neo = machine->Device() == Model::Neo;
+                    bool neo = IsNeo(machine->Device());
                     long port = wxGetNumberFromUser(neo ? "Connect to a local DUSB host" : "Listen for a local D11P host",
                         "TCP port", "USB cable", neo ? 5555 : 13240, 1, 65535, this);
                     if(port > 0) usb.Open(*machine, port);
                 }
                 if(id == Unplug) usb.Close(*machine);
+                if(id == AttachPrinter)
+                    machine->AttachPrinter(GetMenuBar()->IsChecked(AttachPrinter));
+                if(id == PrintKey) PressKey(66, false);
+                if(id == SavePrintout) {
+                    auto bytes = machine->PrinterOutput();
+                    if(bytes.empty()) {
+                        SetStatusText("No USB print output yet");
+                    } else {
+                        wxFileDialog choose(this, "Save USB printout", {}, "alphaword.prn",
+                                            "Print files|*.prn", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+                        if(choose.ShowModal() == wxID_OK) {
+                            wxTempFile file(choose.GetPath());
+                            if(!file.IsOpened() || !file.Write(bytes.data(), bytes.size()) || !file.Commit())
+                                throw std::runtime_error("Could not save USB printout");
+                            SetStatusText("Saved " + choose.GetPath());
+                        }
+                    }
+                }
                 if(id == Pause) SetStatusText(GetMenuBar()->IsChecked(Pause) ? "Paused" : "Running");
             }
         } catch(const std::exception& e) {
+            if(machine && event.GetId() == AttachPrinter)
+                GetMenuBar()->Check(AttachPrinter, machine->PrinterAttached());
             wxMessageBox(wxString::FromUTF8(e.what()), AppTitle, wxOK | wxICON_ERROR, this);
         }
         last = Clock::now();
@@ -268,7 +289,8 @@ public:
         auto bar = new wxMenuBar;
         auto file = new wxMenu;
         file->Append(NeoFolder, "Open Neo firmware folder...");
-        file->Append(ClassicFolder, "Open AS3000 firmware folder...");
+        file->Append(Neo2Folder, "Open Neo2 firmware folder...");
+        file->Append(ClassicFolder, "Open 3000 firmware folder...");
         file->Append(InstallFile, "Install SmartApplet...");
         file->AppendSeparator();
         file->Append(wxID_OPEN, "Open session...");
@@ -283,6 +305,10 @@ public:
         device->AppendSeparator();
         device->Append(AttachCable, "Attach USB socket...");
         device->Append(Unplug, "Disconnect USB");
+        device->AppendSeparator();
+        device->AppendCheckItem(AttachPrinter, "Connect USB printer");
+        device->Append(PrintKey, "Press Print key");
+        device->Append(SavePrintout, "Save USB printout...");
         bar->Append(device, "Device");
         auto help = new wxMenu;
         help->Append(wxID_ABOUT, "&About AlphaSmart Emulator");
@@ -348,6 +374,11 @@ public:
         for(int id : std::array<int, 4>{wxID_OPEN, wxID_SAVE, SaveCopy, InstallFile})
             menu->Enable(id, enabled);
         menu->EnableTop(1, enabled);
+        bool printers = enabled && IsNeo(machine->Device());
+        menu->Enable(AttachPrinter, printers);
+        menu->Enable(PrintKey, printers);
+        menu->Enable(SavePrintout, printers);
+        menu->Check(AttachPrinter, printers && machine->PrinterAttached());
     }
 
     void Open(Model model, const wxString& folder, wxString path, unsigned port = 0) {
@@ -383,25 +414,33 @@ public:
     bool OnInit() override {
         SetAppName("alphasmart");
         SetAppDisplayName(AppTitle);
-        Model model = Model::Neo;
+        Model model = Model::Neo2;
         wxString dir, session;
         unsigned long port = 0;
         for(int i=1; i<argc; i+=2) {
             wxString arg = argv[i];
             wxString value = i+1<argc ? argv[i+1] : wxString{};
-            if(arg == "--neo" || arg == "--as3000") {
-                model = arg == "--neo" ? Model::Neo : Model::AS3000;
+            if(arg == "--model") {
+                try { model = ParseModel(value.ToStdString()); }
+                catch(const std::exception& error) {
+                    wxFprintf(stderr, "%s\n", wxString::FromUTF8(error.what()));
+                    return false;
+                }
+            } else if(arg == "--firmware") dir = value;
+            else if(arg == "--neo" || arg == "--as3000") {
+                // Preserve the historical --neo meaning for existing sessions.
+                model = arg == "--neo" ? Model::Neo2 : Model::AS3000;
                 dir = value;
             } else if(arg == "--session") session = value;
             else if(arg == "--usb" && value.ToULong(&port) && port && port <= 65535) continue;
             else value.clear();
             if(value.empty()) {
-                wxFprintf(stderr, "alphasmart [--neo DIR | --as3000 DIR] [--session FILE] [--usb PORT]\n");
+                wxFprintf(stderr, "alphasmart --model Neo|Neo2|3000 --firmware DIR [--session FILE] [--usb PORT]\n");
                 return false;
             }
         }
         if(dir.empty() && (port || !session.empty())) {
-            wxFprintf(stderr, "Select --neo DIR or --as3000 DIR for --usb or --session.\n");
+            wxFprintf(stderr, "Select --model Neo|Neo2|3000 and --firmware DIR for --usb or --session.\n");
             return false;
         }
         auto frame = new Desktop;

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 
+const url = text => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`;
+const models = await readFile(new URL("../../web/models.js", import.meta.url), "utf8");
 const source = await readFile(new URL("../../web/firmware-cache.js", import.meta.url), "utf8");
-const {firmwareCache, openSessionCache} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const {firmwareCache, openSessionCache} = await import(url(source.replace("./models.js", url(models))));
 
 function storage() {
     const stores = {firmware: new Map(), nvram: new Map()};
@@ -58,13 +60,13 @@ test("renamed Neo sessions retain old model records until reset", async () => {
             const before = new Map(stores.nvram);
             const saved = {ramnv: new Uint8Array([9])};
             await session.save(saved);
-            before.set(keys[0], saved);
+            before.set("Neo2:moira-v1", saved);
             assert.deepEqual(stores.nvram, before);
             await firmwareCache("asmaneo2", "put", [new Uint8Array([2])]);
-            assert(stores.firmware.has("neo"));
+            assert(stores.firmware.has("Neo2"));
             await session.clear();
             assert.deepEqual(stores.nvram, new Map([["asma3k", unrelated]]));
-            assert(stores.firmware.has("neo"), "reset must preserve cached firmware");
+            assert(stores.firmware.has("Neo2"), "reset must preserve cached firmware");
         } finally {
             session.close();
         }

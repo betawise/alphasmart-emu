@@ -1,6 +1,6 @@
 # AlphaSmart Emulator
 
-The wxWidgets application runs the original Neo 2 and AlphaSmart 3000
+The wxWidgets application runs the original Neo, Neo2 and AlphaSmart 3000
 firmware using Dirk W. Hoffmann’s [Moira 68k CPU core](https://github.com/dirkwhoffmann/Moira).
 It starts at the 68000 reset vector. The firmware handles
 keyboard scanning, text editing, display updates and USB requests.
@@ -15,8 +15,8 @@ directory with the pinned Moira sources described below, run
 sudo apt install build-essential cmake libboost-dev libwxgtk3.2-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
 cmake --build build -j2
-build/alphasmart --neo "../../Ghidra/Alphasmart Neo/SmartApplets"
-build/alphasmart --as3000 ../../mame/roms/asma3k
+build/alphasmart --model Neo2 --firmware "../../Ghidra/Alphasmart Neo/SmartApplets"
+build/alphasmart --model 3000 --firmware ../../mame/roms/asma3k
 ```
 
 Without arguments, choose a firmware folder from **File**. Each model
@@ -24,10 +24,21 @@ needs its own private files with the names below.
 
 | Model | Required inputs |
 | --- | --- |
-| Neo 2, System 3.15 | `smallos3kneorom.os3kos`, `os3kneorom.os3kos`, `alphawordplus.os3kapp` |
+| Neo / Neo2, System 3.15 | `smallos3kneorom.os3kos`, `os3kneorom.os3kos`, `alphawordplus.os3kapp` |
 | AS3000, System 3.01 | `smallos3krom.os3kos`, `os3krom.os3kos`, `alphawordplus.os3kapp`, `ks0066_f05.bin` |
 
 For AS3000 the LCD font can also be in the sibling `ks0066` directory.
+Use `--model Neo`, `--model Neo2` or `--model 3000` with `--firmware DIR`.
+The historical `--neo DIR` still selects **Neo2**; `--as3000 DIR` still
+selects 3000. These aliases do not reinterpret existing sessions.
+Both Neos also accept MAME's `smallos3kneorom-2005.os3kos` filename.
+Either Neo hardware profile can load either known SmallROM. On 2 MiB
+hardware, System 3.15 reserves the final 64 KiB when the loaded SmallROM's
+revision tens byte at flash offset `0x414` is zero; otherwise its native
+ceiling is the flash end. The updater's compatibility segment is preserved
+regardless. USB hardware does not change with the firmware selection.
+The qualified USB pairs use the original SmallROM on Neo and the newer
+SmallROM on Neo2; mixed pairs are qualified for offline boot and editing.
 With **fresh memory**, answer **Y** to the battery question, then press
 **Enter** at the restart prompt. Wait for AlphaWord Plus to finish opening
 File 1. Do not use this recovery sequence on a document you want to keep.
@@ -36,7 +47,7 @@ Click the LCD to focus it. The desktop sends key transitions to the
 emulated switch matrix. Short taps last at least 75 ms of guest time.
 Use the **Device** menu to pause, run at up to 4× speed or restart.
 
-| Key | Neo 2 | AS3000 |
+| Key | Neo / Neo2 | 3000 |
 | --- | --- | --- |
 | F1–F8 | File 1–8 | File 1–8 |
 | F9 | Applets | Print |
@@ -101,15 +112,15 @@ desktop terminal set a fresh session path for each test, for example
 For Neo, start the bridge first, then launch the desktop.
 
 ```sh
-python3 -B usbip_bridge.py neo
-build/alphasmart --neo "../../Ghidra/Alphasmart Neo/SmartApplets" --session "$session" --usb 13240
+python3 -B usbip_bridge.py Neo2
+build/alphasmart --model Neo2 --firmware "../../Ghidra/Alphasmart Neo/SmartApplets" --session "$session" --usb 13240
 ```
 
 For AS3000, launch the desktop first, then start the bridge.
 
 ```sh
-build/alphasmart --as3000 ../../mame/roms/asma3k --session "$session" --usb 13240
-python3 -B usbip_bridge.py as3000
+build/alphasmart --model 3000 --firmware ../../mame/roms/asma3k --session "$session" --usb 13240
+python3 -B usbip_bridge.py 3000
 ```
 
 Finish first boot and type exactly `ab` in blank File 1 before importing.
@@ -156,8 +167,8 @@ on one owner thread. It exposes key transitions, monochrome frames, session
 bytes and framed USB packets. [File loading](files.cpp), [TCP](socket.cpp)
 and the [wxWidgets application](desktop.cpp) are separate targets. Configure
 with `-DALPHA_DESKTOP=OFF` for the core and command-line runners without
-wxWidgets or Boost. A browser host would supply its own event loop, file
-storage and USB bridge. No WebAssembly build has been tested.
+wxWidgets or Boost. The browser supplies its own event loop and storage
+through the [WASM adapter](web.cpp); external browser USB is not implemented.
 
 Both boards use [the same idle scheduler](machine.h). When Moira is
 stopped with no pending CPU work, it advances in two-cycle poll units
@@ -214,6 +225,33 @@ source tree](../patches/benchmarks).
 
 ## Validation
 
+`acceptance`, `check-web.cjs`, `check-usb.py`, `check-restart.py`,
+`benchmark.py` and `usbip_bridge.py` accept the public IDs `Neo`, `Neo2`
+and `3000`. Historical lowercase `neo` retains its Neo2 meaning.
+To exercise all three hardware profiles plus both mixed SmallROM boots:
+
+```sh
+python3 -B check-models.py build/board-tests/acceptance "$NEO2_FIRMWARE" \
+  "$EARLY_SMALLROM" "$AS3000_FIRMWARE" --wasm build/web/alphasmartweb.js --usb --printer
+```
+
+The two firmware directories need Calculator as well as AlphaWord.
+The script creates and removes private disposable fixtures under `build/`.
+`--printer` compares stock AlphaWord's complete PCL output on both Neos,
+including native reconnect, restart and applet installation. WASM also
+checks that the 3000 rejects printer attachment.
+`--flash-boundary` exercises a real firmware Calculator upload into each
+model's final contiguous applet slot, rejects an oversized package, and
+checks the protected tail and restart. For a private earlier Neo System
+3.2, 3.4, 3.7 or 3.8 SC pair, `acceptance MODEL DIR --earlier-boot` checks
+the battery prompts, AlphaWord HID typing, and reopening the saved document.
+Supply an AlphaWord package compatible with the earlier System.
+`--earlier-manager` also installs a compatible Calculator package, checks
+the flash contents and duplicate handling, and verifies document reopen.
+Those earlier USB drivers require Neo's ISP1161; Neo2 rejects the mismatch.
+Add `--startup-applet FILE` for a universal package not already in the
+AlphaWord-only flash to exercise saved-session WASM installation on all three.
+
 The headless TCP tests use the sibling neotools checkout (tested at
 `e4a528f`, version 0.3.6) and its PyUSB dependency. On Debian, install `python3-usb` and `python3-click`
 for neotools. Run Python without `-O` so neotools checks data checksums.
@@ -224,15 +262,15 @@ device, kernel USB/IP import, root privileges or saved session is needed.
 (cd build && ctest --output-on-failure)
 neo="../../Ghidra/Alphasmart Neo/SmartApplets"
 classic=../../mame/roms/asma3k
-build/acceptance neo "$neo"
-build/acceptance as3000 "$classic"
+build/acceptance Neo2 "$neo"
+build/acceptance 3000 "$classic"
 python3 -B check.py build/neo --mame ../../mame/mame
-python3 -B check-restart.py build/acceptance neo "$neo" ../../mame/mame
-python3 -B check-restart.py build/acceptance as3000 "$classic" ../../mame/mame
-python3 -B check-usb.py build/acceptance neo "$neo"
-python3 -B check-usb.py build/acceptance as3000 "$classic"
-python3 -B check-usb.py build/acceptance neo "$neo" --calculator
-python3 -B check-usb.py build/acceptance as3000 "$classic" --calculator
+python3 -B check-restart.py build/acceptance Neo2 "$neo" ../../mame/mame
+python3 -B check-restart.py build/acceptance 3000 "$classic" ../../mame/mame
+python3 -B check-usb.py build/acceptance Neo2 "$neo"
+python3 -B check-usb.py build/acceptance 3000 "$classic"
+python3 -B check-usb.py build/acceptance Neo2 "$neo" --calculator
+python3 -B check-usb.py build/acceptance 3000 "$classic" --calculator
 ```
 
 [The restart comparison](check-restart.py) creates a disposable AlphaWord
@@ -290,8 +328,8 @@ For a repeatable check, use the saved session from immediately after the
 installation, before launching Calculator. On the emulator host run
 
 ```sh
-build/acceptance neo "$neo" --calculator "$neo_session"
-build/acceptance as3000 "$classic" --calculator "$classic_session"
+build/acceptance Neo2 "$neo" --calculator "$neo_session"
+build/acceptance 3000 "$classic" --calculator "$classic_session"
 ```
 
 The runner verifies every package byte in saved flash, boots the session
@@ -402,8 +440,8 @@ the end. It uses the sibling MAME executable by default. For a different
 build pass `--mame PATH`. Point `TMPDIR` at disk-backed scratch.
 
 ```sh
-python3 -B benchmark.py neo "$neo" "$neo_session"
-python3 -B benchmark.py as3000 "$classic" "$classic_session"
+python3 -B benchmark.py Neo2 "$neo" "$neo_session"
+python3 -B benchmark.py 3000 "$classic" "$classic_session"
 ```
 
 Both runners boot identical RAM and flash copies and press C 30 times,
@@ -434,10 +472,10 @@ File 1 text and removes them on exit.
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     trap 'exit 1' HUP INT TERM
-    (cd "$work" && "$here/build/acceptance" neo "$roms" --mame-fixture)
+    (cd "$work" && "$here/build/acceptance" Neo2 "$roms" --mame-fixture)
     for state in original session editor; do
         echo "$state"
-        python3 -B benchmark.py neo "$roms" "$work/fixture/$state"
+        python3 -B benchmark.py Neo2 "$roms" "$work/fixture/$state"
     done
 )
 ```
@@ -552,13 +590,21 @@ The cause and hardware response remain unqualified.
 
 The tested desktop is Debian wxGTK. Other platforms remain unverified.
 The AS3000 shares a subset of the VZ interrupt and timer implementation
-with the Neo and approximates EZ GPIO and LCD timing. The Neo cable-sense
-pins and byte lanes follow observed firmware access patterns. Older Neo
-boards with an ISP1161, infrared, serial peers, complete power management,
-bus faults and cycle-exact timing remain unqualified. Unsupported reads
-generally return ones and unsupported writes are ignored. The ISP1763A
-downstream printer port is unimplemented. Agreement with MAME is a
-software regression check and cannot establish physical hardware accuracy.
+with the Neo and approximates EZ GPIO and LCD timing, including the KS0066
+busy flag at the reference controller clock. Moira raises a 68000 bus error
+for the 3000 SmallROM's bus-monitor test aperture when the monitor is enabled.
+The Neo cable-sense
+pins and byte lanes follow observed firmware access patterns. The original
+Neo's [ISP1161 device tests](../tests/usb/isp1161.md) cover the SmallROM
+updater and selected single-buffer transfers. Lua exposes timed serial and
+optical peers for both Neo UARTs; see the
+[peripheral inventory](../NEO-PARITY.md#printing-and-communications).
+The DragonBall models the PLL's sticky lock and watchdog reset; complete
+low-power and cycle-exact behavior and other bus fault sources remain
+unqualified. Agreement with MAME cannot establish physical accuracy.
+The CPU timing test exercises RTC wake from STOP (including a masked
+pending event), AS3000 read and write bus-fault frames, and open bus
+immediately outside the monitored aperture.
 
 ## Optional Lua test runner
 
@@ -578,6 +624,11 @@ A Lua error fails the process. The host script supplies frame callbacks,
 keyboard names, fixture paths and save policy. This subset does not
 implement a general MAME plugin environment or graphical debugger.
 
+`board.load("Neo"|"Neo2"|"3000", flashPath, ramPath, smallPath, systemPath,
+appletPath, fontPath, usbPort)` selects explicit hardware. Supply prepared
+flash or the two OS packages; optional paths may be `nil`. The old
+boolean/argument-nine form remains for MAME compatibility.
+
 `board.run(deadline, ...)` returns the current crystal tick when execution
 exits, reaches the absolute tick deadline or encounters a listed PC before
 an instruction. With no PC arguments the loop skips address comparisons.
@@ -587,6 +638,14 @@ and advance past that point before waiting for the same address again.
 A Lua write tap can call `board.pause()` to return from `board.run`
 after the instruction that performed the store. Read flash with `board.storage(false)`
 and battery-backed RAM with `board.storage(true)` there, outside the tap.
+On Neo and Neo2, `board.printer(true|false)` attaches or detaches the
+virtual printer. `board.printer()` returns the accumulated raw bytes.
+`board.serial(channel, baud[, optical[, bits[, parity]]])` attaches a
+timed byte-stream peer (baud zero detaches). UART1 defaults to wired NRZ
+and UART2 to optical SIR; the default frame is 8N1. Pass `none`, `even`
+or `odd` for parity. `board.serial(channel, bytes)` queues input;
+`board.serial(channel)` drains output. Both return captured binary bytes.
+The peer's baud rate is independent of the guest's UART configuration.
 Call `board.run` again with the original deadline to finish the frame.
 These byte strings are restart inputs. They omit CPU and peripheral state.
 
@@ -637,3 +696,7 @@ creates an isolated machine from a prepared 2 or 4 MiB image. The initial
 Python interface targets Neo. Python observer taps take the bus tuple
 above. Use `clear_taps()` in a finally block to release callbacks before
 discarding the CPU. Keep callbacks brief and avoid recursive execution.
+The Python Neo-family instrumentation API is `alpha_board.Board(image,
+"Neo")` or `alpha_board.Board(image, "Neo2")`. It checks the flash geometry against the
+explicit model. The old `alpha_board.Neo(image)` entry point remains an
+alias, with image-size inference only for callers that omit `model`.

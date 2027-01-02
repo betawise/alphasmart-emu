@@ -32,6 +32,9 @@ public:
     unsigned Height() const;
     uint64_t Ticks() const;
     void Disconnect();
+    void AttachPrinter(bool attached);
+    bool PrinterAttached() const;
+    std::span<const uint8_t> PrinterOutput() const;
     // Returns bytes consumed, or zero until a whole packet is buffered.
     size_t Packet(std::span<const uint8_t> request, Bytes& response);
 };

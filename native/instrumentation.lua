@@ -6,12 +6,17 @@ if temporary and temporary ~= "" then
     os.remove(path)
     path = temporary .. "/" .. path:match("[^/]+$")
 end
-local file = assert(io.open(path, "wb"))
-file:write(string.pack(">I4I4", 0x30000, 0x1000), string.rep("\255", 0x400000 - 8))
-file:close()
-local ok, err = pcall(board.load, false, path)
-os.remove(path)
-assert(ok, err)
+for _, profile in ipairs({
+    {"Neo", 0x200000}, {"Neo2", 0x400000}, {"3000", 0x100000}, {false, 0x400000},
+}) do
+    local file = assert(io.open(path, "wb"))
+    file:write(string.pack(">I4I4", 0x30000, 0x1000), string.rep("\255", profile[2] - 8))
+    file:close()
+    local ok, err = pcall(board.load, profile[1], path)
+    os.remove(path)
+    assert(ok, err)
+    assert(#board.storage(false) == profile[2], "model flash geometry")
+end
 
 local function program(...)
     for i, word in ipairs({...}) do board.memory(0x1000 + (i - 1) * 2, 16, word) end

@@ -9,14 +9,16 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from model_ids import MODELS, MAME_IDS, model_id
 
 HERE = Path(__file__).resolve().parent
 MAME = HERE.parents[1] / 'mame'
 
 
 def prepare(work, model, firmware, session):
-    neo = model == 'neo'
-    system = 'asmaneo2' if neo else 'asma3k'
+    model = model_id(model)
+    neo = model != '3000'
+    system = MAME_IDS[model]
     roms = work / 'roms' / system
     nvram = work / 'nvram' / system
     for folder in (roms, nvram, work / 'cfg'):
@@ -24,7 +26,7 @@ def prepare(work, model, firmware, session):
 
     raw = session.read_bytes()
     ram_size = 0x80000 if neo else 0x40000
-    flash_size = 0x400000 if neo else 0x100000
+    flash_size = {"Neo": 0x200000, "Neo2": 0x400000, "3000": 0x100000}[model]
     if raw[:4] != b'ASM1' or len(raw) != 12 + ram_size + flash_size:
         raise ValueError('Wrong session type or size')
     ram = bytearray(raw[12:12 + ram_size])
@@ -35,11 +37,18 @@ def prepare(work, model, firmware, session):
         state = 'directory ready' if marker == 0x2675 else 'directory rebuild pending'
         print(f'Neo 3.15 {state} (RAM 0x35f8 = {marker:#06x})', flush=True)
         for name in ('smallos3kneorom.os3kos', 'os3kneorom.os3kos'):
-            shutil.copyfile(firmware / name, roms / name)
-        (work / 'cfg/asmaneo2.cfg').write_text(
-            '<mameconfig version="10"><system name="asmaneo2"><input>'
-            '<port tag=":NOR_PROFILE" type="CONFIG" mask="1" defvalue="0" value="1" />'
-            '</input></system></mameconfig>')
+            source = firmware / name
+            destination = name
+            if model == 'Neo' and name.startswith('small'):
+                destination = 'smallos3kneorom-2005.os3kos'
+                if not source.exists():
+                    source = firmware / destination
+            shutil.copyfile(source, roms / destination)
+        if model == 'Neo2':
+            (work / 'cfg/asmaneo2.cfg').write_text(
+                '<mameconfig version="10"><system name="asmaneo2"><input>'
+                '<port tag=":NOR_PROFILE" type="CONFIG" mask="1" defvalue="0" value="1" />'
+                '</input></system></mameconfig>')
     else:
         # MAME's AS3000 SRAM is a native uint16_t share. Flash is byte-wide.
         if sys.byteorder == 'little':
@@ -70,7 +79,7 @@ def measure(work, command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('model', choices=('neo', 'as3000'))
+    parser.add_argument('model', type=model_id, choices=MODELS)
     parser.add_argument('firmware', type=Path)
     parser.add_argument('session', type=Path)
     parser.add_argument('--acceptance', type=Path, default=HERE / 'build/acceptance')

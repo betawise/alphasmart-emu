@@ -15,10 +15,15 @@ Bytes ReadFile(const std::filesystem::path& path) {
 }
 
 Media ReadMedia(Model model, const std::filesystem::path& path) {
-    bool neo = model == Model::Neo;
+    bool neo = IsNeo(model);
     auto font = path / "ks0066_f05.bin";
     if(!neo && !exists(font)) font = path.parent_path() / "ks0066/ks0066_f05.bin";
-    return Assemble(model, ReadFile(path / (neo ? "smallos3kneorom.os3kos" : "smallos3krom.os3kos")),
+    auto small = path / (neo ? "smallos3kneorom.os3kos" : "smallos3krom.os3kos");
+    // Accept MAME's historical filename, without making SmallROM a
+    // hardware property. Either Neo can load either supplied SmallROM.
+    if(neo && !exists(small))
+        small = path / "smallos3kneorom-2005.os3kos";
+    return Assemble(model, ReadFile(small),
                     ReadFile(path / (neo ? "os3kneorom.os3kos" : "os3krom.os3kos")),
                     ReadFile(path / "alphawordplus.os3kapp"), neo ? Bytes{} : ReadFile(font));
 }

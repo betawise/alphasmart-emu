@@ -17,11 +17,13 @@ struct PythonBoard : Instrumented {
     };
     std::vector<Tap> taps[2];
 
-    explicit PythonBoard(nb::bytes image) {
-        if(image.size() != 0x400000 && image.size() != 0x200000)
-            throw std::invalid_argument("expected a Neo flash image");
+    explicit PythonBoard(nb::bytes image, std::string_view id) {
+        // Image-size inference exists only for old Neo(image) callers.
+        auto model = id.empty() ? (image.size() == 0x200000 ? Model::Neo : Model::Neo2) : ParseModel(id);
+        if(!IsNeo(model) || image.size() != FlashSize(model))
+            throw std::invalid_argument("expected matching Neo or Neo2 flash geometry");
         auto data = static_cast<const u8*>(image.data());
-        board.Load(Media{Model::Neo, Bytes(data, data + image.size()), {}, 0});
+        board.Load(Media{model, Bytes(data, data + image.size()), {}, 0});
         setModel(moira::CPUModel::M68000);
         reset();
     }
@@ -97,8 +99,8 @@ struct PythonBoard : Instrumented {
 }
 
 NB_MODULE(alpha_board, module) {
-    nb::class_<PythonBoard>(module, "Neo")
-        .def(nb::init<nb::bytes>())
+    nb::class_<PythonBoard>(module, "Board")
+        .def(nb::init<nb::bytes, std::string_view>(), "image"_a, "model"_a = "")
         .def("run", &PythonBoard::Until, "deadline"_a, "pcs"_a = std::vector<u32>{})
         .def_prop_ro("ticks", [](const PythonBoard& cpu) { return cpu.board.ticks; })
         .def("register", &PythonBoard::Register, "name"_a, "value"_a = nb::none())
@@ -113,4 +115,5 @@ NB_MODULE(alpha_board, module) {
         .def("ram", &PythonBoard::Ram)
         .def("restore", &PythonBoard::Restore)
         .def("display", &PythonBoard::Display);
+    module.attr("Neo") = module.attr("Board"); // Historical instrumentation API.
 }

@@ -6,6 +6,7 @@ import asyncio
 import struct
 import sys
 from pathlib import Path
+from model_ids import MODELS, model_id
 
 WORKSPACE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(WORKSPACE / 'neotools'))
@@ -159,7 +160,7 @@ async def test(binary, model, folder, port, calculator):
     mode = '--install-calculator' if calculator else '--reopen'
     peers = asyncio.Queue()
     server = None
-    if model == 'neo':
+    if model_id(model) != '3000':
         server = await asyncio.start_server(lambda r, w: peers.put_nowait((r, w)), '127.0.0.1', 0)
         if not server.sockets:
             raise RuntimeError("loopback sockets unavailable")
@@ -198,7 +199,7 @@ async def test(binary, model, folder, port, calculator):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary')
-    parser.add_argument('model', choices=('neo', 'as3000'))
+    parser.add_argument('model', type=model_id, choices=MODELS)
     parser.add_argument('folder')
     parser.add_argument('--calculator', action='store_true', help='install and run Calculator')
     parser.add_argument('--port', type=int, default=13240)

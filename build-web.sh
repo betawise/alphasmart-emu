@@ -24,7 +24,7 @@ emcmake cmake -S native -B "$build" -DMOIRA_SOURCE="$core" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
 cmake --build "$build" --target alphasmartweb --parallel "${JOBS:-1}"
 mkdir -p site/dist
-cp web/{index.html,style.css,launcher.js,manager-import.js,lzx.js,firmware-cache.js,browser-runtime.js} site/
+cp web/{index.html,style.css,launcher.js,manager-import.js,lzx.js,firmware-cache.js,browser-runtime.js,models.js} site/
 cp "$build"/alphasmartweb.{js,wasm} site/dist/
 cp "$build"/{LICENSE-GPL-3.0,LICENSE-Moira,LICENSING.md} site/
 if [[ -z ${BETAWISE_APPLETS_ZIP:-} ]]; then

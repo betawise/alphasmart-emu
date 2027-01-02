@@ -18,7 +18,7 @@ uint32_t Checksum(std::span<const uint8_t> data) {
 
 // Battery-backed state only. CPU, cable and transient device state start fresh.
 Storage Decode(const Media& media, const Bytes& data) {
-    size_t ram = media.model == Model::Neo ? 0x80000 : 0x40000;
+    size_t ram = RamSize(media.model);
     if(data.size() != 12 + ram + media.flash.size() ||
        std::memcmp(data.data(), "ASM1", 4) ||
        be32(data.data()+4) != media.identity ||
@@ -34,7 +34,7 @@ struct Emulator::State {
     Machine cpu;
     const uint32_t identity;
     explicit State(const Media& media, const Bytes& session) : identity(media.identity) {
-        if(media.flash.size() != (media.model == Model::Neo ? 0x400000 : 0x100000) ||
+        if(media.flash.size() != FlashSize(media.model) ||
            (media.model == Model::AS3000 && media.font.size() != 4096))
             throw std::runtime_error("Wrong media geometry");
         if(session.empty()) {
@@ -51,7 +51,7 @@ Emulator::Emulator(const Media& media, const Bytes& session)
     : state(std::make_unique<State>(media, session)) {}
 Emulator::~Emulator() = default;
 
-Model Emulator::Device() const { return state->cpu.board.classic ? Model::AS3000 : Model::Neo; }
+Model Emulator::Device() const { return state->cpu.board.model; }
 unsigned Emulator::Width() const { return state->cpu.board.classic ? 240 : 264; }
 unsigned Emulator::Height() const { return state->cpu.board.classic ? 36 : 65; }
 uint64_t Emulator::Ticks() const { return state->cpu.board.ticks; }
@@ -85,12 +85,17 @@ Bytes Emulator::Save() const {
 void Emulator::Reset() {
     auto& b = state->cpu.board;
     Media media{Device(), b.flash, b.ez.font, state->identity};
-    state = std::make_unique<State>(media, Save());
+    auto replacement = std::make_unique<State>(media, Save());
+    replacement->cpu.board.usb.printer = std::move(b.usb.printer);
+    replacement->cpu.board.usb.printer.ResetBus();
+    state = std::move(replacement);
 }
 
 void Emulator::AddApplet(const Bytes& applet, const Progress& progress) {
     if(applet.size() < 0x84 + 4) throw std::runtime_error("Incomplete SmartApplet header");
     auto& board = state->cpu.board;
+    if(!NeoUsbDriverMatches(Device(), board.flash))
+        throw std::runtime_error("Firmware uses a USB driver for a different Neo model");
     // Validate the package and directory without touching the live session.
     auto pos = AppletPosition(Device(), board.flash, applet);
     Media media{Device(), board.flash, board.ez.font, state->identity};
@@ -100,6 +105,8 @@ void Emulator::AddApplet(const Bytes& applet, const Progress& progress) {
     if(!AppletMatches(installed, pos, applet))
         throw std::runtime_error("Manager did not program the complete applet");
     trial.Reset();
+    trial.state->cpu.board.usb.printer = std::move(board.usb.printer);
+    trial.state->cpu.board.usb.printer.ResetBus();
     state.swap(trial.state);
 }
 
@@ -136,6 +143,19 @@ Bytes Emulator::Frame() const {
 
 Board& Emulator::Hardware() { return state->cpu.board; }
 void Emulator::Disconnect() { Hardware().Disconnect(); }
+void Emulator::AttachPrinter(bool attached) {
+    if(!IsNeo(Device())) throw std::runtime_error("USB printing requires Neo or Neo2");
+    auto& board = Hardware();
+    if(attached && !NeoUsbDriverMatches(Device(), board.flash))
+        throw std::runtime_error("Firmware uses a USB driver for a different Neo model");
+    board.usb.AttachPrinter(attached);
+}
+bool Emulator::PrinterAttached() const {
+    return state->cpu.board.usb.printer.Attached();
+}
+std::span<const uint8_t> Emulator::PrinterOutput() const {
+    return state->cpu.board.usb.printer.Output();
+}
 
 void Board::Disconnect() {
     auto& b = *this;

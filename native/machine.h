@@ -18,6 +18,7 @@
 #include "keyboard.h"
 #include "flash.h"
 #include "dragonball.h"
+#include "vz-uart.h"
 #include "lcd.h"
 #include <stdexcept>
 namespace standalone {
@@ -35,6 +36,7 @@ constexpr u32 Crystal = 32768;
 constexpr u32 WordSize = 0x1a0bc;
 
 struct Board {
+    Model model = Model::Neo2;
     Bytes ram = Bytes(0x80000);
     As3000 ez;
     bool classic = false;
@@ -43,6 +45,27 @@ struct Board {
     DragonBall vz;
     Keyboard keys;
     NeoUsb usb;
+    std::array<VzUart,2> uart{VzUart{}, VzUart{true}};
+    static constexpr u32 UartBase = 0xfffff900;
+    bool IsUart(u32 address) const {
+        unsigned port = address - UartBase;
+        return !classic && (port < 12 || (port >= 16 && port < 30));
+    }
+    void UpdateUartInterrupt(unsigned channel) {
+        vz.set_pending(channel ? 0x1000 : 4, uart[channel].Interrupt());
+    }
+    u16 ReadUart(u32 address, u16 mask) {
+        unsigned channel = (address >> 4) & 1;
+        u16 result = uart[channel].Read((address & 15)/2, mask);
+        UpdateUartInterrupt(channel);
+        return result;
+    }
+    void WriteUart(u32 address, u16 value, u16 mask) {
+        unsigned channel = (address >> 4) & 1;
+        uart[channel].SetClock(ClockHz());
+        uart[channel].Write((address & 15)/2, value, mask);
+        UpdateUartInterrupt(channel);
+    }
     Lcd lcd[2];
     std::array<u8, 4096> gpio{};
     u8 edges = 0, pins = 0xff;
@@ -54,6 +77,9 @@ struct Board {
     size_t Packet(std::span<const uint8_t> request, Bytes& response);
 
     void Load(const Media& media, const Storage* storage = nullptr) {
+        if(media.flash.size() != FlashSize(media.model))
+            throw std::runtime_error("Wrong flash geometry");
+        model = media.model;
         classic = media.model == Model::AS3000;
         ram.resize(classic ? 0x40000 : 0x80000);
         if(storage && (storage->ram.size() != ram.size() || storage->flash.size() != media.flash.size()))
@@ -61,7 +87,9 @@ struct Board {
         flash = storage ? storage->flash : media.flash;
         ez.font = media.font;
         if(storage) ram = storage->ram;
-        if(!classic && flash.size()==0x200000) usb.legacy.emplace();
+        usb = NeoUsb();
+        if(model == Model::Neo) usb.legacy.emplace();
+        uart = {VzUart{}, VzUart{true}};
         keys.Load(flash, classic);
         if(!classic || !storage) std::copy_n(flash.begin(), classic ? 1024 : 256, ram.begin());
     }
@@ -108,6 +136,10 @@ struct Board {
 
         // RTC, watchdog, USB frames and host Run deadlines use crystal ticks.
         unsigned cycles = (hz - crystalPhase + Crystal - 1) / Crystal;
+        if(!classic) {
+            double deadline = std::min(uart[0].Deadline(), uart[1].Deadline()) * hz;
+            if(deadline < cycles) cycles = std::max(1u, unsigned(std::ceil(deadline)));
+        }
         if(classic && ez.nor.pending) {
             cycles = std::min(cycles, ez.nor.pending);
         }
@@ -129,11 +161,22 @@ struct Board {
     // Integrate peripheral clocks at instruction boundaries. A read of TCN
     // never advances time. Process every compare even for short periods.
     void Advance(unsigned cycles) {
-        if(classic) ez.nor.Advance(flash, cycles);
+        if(classic) {
+            ez.nor.Advance(flash, cycles);
+            for(auto& display : ez.lcd) display.Tick(cycles);
+        }
         unsigned hz = ClockHz();
-        crystalPhase += cycles * Crystal;
-        while(crystalPhase >= hz) {
-            crystalPhase -= hz;
+        if(!classic) {
+            for(unsigned channel = 0; channel < uart.size(); ++channel) {
+                if(uart[channel].Deadline() == SerialLine::Never) continue;
+                uart[channel].SetClock(hz);
+                uart[channel].Advance(double(cycles)/hz);
+                UpdateUartInterrupt(channel);
+            }
+        }
+        uint64_t phase = crystalPhase + uint64_t(cycles) * Crystal;
+        while(phase >= hz) {
+            phase -= hz;
             ++ticks;
             vz.advance_clk32();
             usbPhase += 1000;
@@ -142,13 +185,31 @@ struct Board {
                 if(!classic) usb.tick_1ms();
                 else if(ez.d11.connected()) ez.d11.frame = (ez.d11.frame + 1) & 2047;
             }
-            if(vz.watchdog_trip()) {
-                throw std::runtime_error("watchdog");
-            }
         }
+        crystalPhase = phase;
         if(vz.timer_state(0).ctl & 1) AdvanceTimer(0, cycles, hz);
         if(vz.timer_state(1).ctl & 1) AdvanceTimer(1, cycles, hz);
         vz.set_pending(0x100000, UsbInterrupt());
+    }
+
+    void ResetAfterWatchdog() {
+        Board fresh;
+        fresh.model = model;
+        fresh.classic = classic;
+        fresh.ram = std::move(ram);
+        fresh.flash = std::move(flash);
+        fresh.ez.font = std::move(ez.font);
+        fresh.ticks = ticks;
+        fresh.keys = keys;
+        fresh.keys.systemScan = false;
+        if(model == Model::Neo) fresh.usb.legacy.emplace();
+        fresh.usb.printer = std::move(usb.printer);
+        fresh.usb.printer.ResetBus();
+        fresh.uart = std::move(uart);
+        for(auto& channel : fresh.uart) channel.Restart();
+        if(!classic) std::copy_n(fresh.flash.begin(), 256, fresh.ram.begin());
+        *this = std::move(fresh);
+        UpdateKeys(false);
     }
 
     void AdvanceTimer(unsigned i, unsigned cycles, unsigned hz) {
@@ -290,6 +351,10 @@ public:
     u16 FetchDevice(u32 address) const {
         auto& b = board;
         if(!b.classic && address - Usb < 256) return b.usb.read(address & 254);
+        if(b.IsUart(address)) {
+            if constexpr(Wide) return b.ReadUart(address, 0xffff);
+            return address & 1 ? b.ReadUart(address, 0x00ff) : b.ReadUart(address, 0xff00) >> 8;
+        }
         if constexpr(Wide) {
             unsigned high = Fetch<false>(address);
             return high*256 + (Fetch<false>(address+1) & 255);
@@ -313,6 +378,11 @@ public:
             return;
         }
         u32 offset = address - Flash;
+        if(b.IsUart(address)) {
+            unsigned shift = !Wide && !(address & 1) ? 8 : 0;
+            b.WriteUart(address, value << shift, Wide ? 65535 : 255 << shift);
+            return;
+        }
         if(!b.classic) {
             if(offset < b.flash.size() - unsigned(Wide)) {
                 unsigned shift = !Wide && !(offset & 1) ? 8 : 0;
@@ -340,14 +410,33 @@ public:
     }
 
 #if !defined(ALPHA_MUSASHI) && !defined(ALPHA_UNICORN)
-    u8 read8(u32 address) const override { return Fetch<false>(address); }
-    u16 read16(u32 address) const override { return Fetch<true>(address); }
+    void CheckBusTimeout(u32 address) const {
+        if(!board.classic || address - 0x30000000u >= 0x10000 ||
+           !(board.ez.systemControl & As3000::BusTimeoutEnable)) return;
+        board.ez.systemControl |= As3000::BusTimeout;
+        const_cast<Machine*>(this)->setClock(getClock() + 128);
+        throw moira::BusError(address);
+    }
+    u8 read8(u32 address) const override {
+        CheckBusTimeout(address);
+        return Fetch<false>(address);
+    }
+    u16 read16(u32 address) const override {
+        CheckBusTimeout(address);
+        return Fetch<true>(address);
+    }
     u32 read32(u32 address) const override {
         u32 high = read16(address);
         return (high << 16) | read16(address+2);
     }
-    void write8(u32 address, u8 value) const override { Store<false>(address,value); }
-    void write16(u32 address, u16 value) const override { Store<true>(address,value); }
+    void write8(u32 address, u8 value) const override {
+        CheckBusTimeout(address);
+        Store<false>(address,value);
+    }
+    void write16(u32 address, u16 value) const override {
+        CheckBusTimeout(address);
+        Store<true>(address,value);
+    }
     void write32(u32 address, u32 value) const override {
         write16(address,value >> 16);
         write16(address+2,value);
@@ -362,6 +451,11 @@ public:
 
 #ifndef ALPHA_UNICORN
     void Step() {
+        if(board.vz.watchdog_trip()) {
+            board.ResetAfterWatchdog();
+            Start();
+            return;
+        }
         int level = board.vz.active() ? 6 : 0;
         while(level && !board.vz.irq_at_level(level)) {
             --level;

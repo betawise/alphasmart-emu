@@ -2,9 +2,10 @@
 -- SPDX-License-Identifier: BSD-3-Clause
 -- Drive the original 2005 SmallROM service keys. No guest memory writes.
 local exports = { name = "isp1161" }
+local done_path = assert(os.getenv("ISP1161_DONE"))
 
 function exports.startplugin()
-    local taps = {}
+    local taps, frame_subscription = {}, nil
     emu.register_prestart(function()
         local machine = manager.machine
         local cpu = machine.devices[":maincpu"]
@@ -33,11 +34,23 @@ function exports.startplugin()
             if ret == 0x4012e8 then ready = mem:read_u32(sp + 4) end
         end)
         local updater = false
+        local device_command
+        local configured = 0
+        taps.endpoints = mem:install_write_tap(0x02000004, 0x02000007, "endpoints", function(address, value)
+            if address == 0x02000006 then
+                device_command = value & 0xff
+            elseif device_command and device_command >= 0x20 and device_command <= 0x2f
+                and value & 0x80 ~= 0 then
+                assert(value & 0x30 == 0 and value & 15 <= 3,
+                    "updater needs double-buffered, isochronous or oversized endpoints")
+                configured = configured + 1
+            end
+        end)
         taps.uart = mem:install_write_tap(0xfffff900, 0xfffff901, "updater", function()
             local pc = cpu.state.PC.value
             if pc >= 0x4015b6 and pc < 0x4015d0 then updater = true end
         end)
-        emu.register_frame_done(function()
+        local function on_frame()
             if release >= 0 then
                 for _, name in ipairs(chord) do key(name, false) end
                 if held and (release > held or updater) then
@@ -49,14 +62,16 @@ function exports.startplugin()
                     key(letters[held + 1], true)
                 end
             end
-            if updater then
-                local done = io.open("done", "r")
-                if done then
-                    done:close()
-                    machine:exit()
-                end
+            -- The host creates this marker only after the complete updater
+            -- exchange, so exit does not depend on a UART register trace.
+            local done = io.open(done_path, "r")
+            if done then
+                done:close()
+                assert(configured > 0, "updater endpoint configuration not observed")
+                machine:exit()
             end
-        end)
+        end
+        frame_subscription = emu.add_machine_frame_notifier(on_frame)
     end)
 end
 return exports

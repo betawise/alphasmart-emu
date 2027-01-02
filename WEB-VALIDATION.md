@@ -1,10 +1,53 @@
 # Moira browser validation
 
-Local Chromium acceptance covered Neo System 3.15 and AS3000 System 3.01.
+Local Chromium acceptance covers Neo and Neo2 with System 3.15, and 3000
+with System 3.01. The original two-model results below used Neo2 hardware
+under its former "Neo" label.
 Use a separate localhost port for testing: the benchmark intentionally writes
 disposable legacy sessions to that origin's IndexedDB. Never run it on an
 origin containing a user's saved session. Firmware is selected through file
 inputs, not placed in the HTTP document root.
+
+## Three-model migration results
+
+- Public IDs, bundle filenames and new browser keys are `Neo`, `Neo2` and
+  `3000`. Original Neo is 2 MiB/ISP1161; Neo2 is 4 MiB/ISP1763. Both known
+  Neo SmallROMs are accepted on either hardware profile.
+- Chromium boots all three default bundles, launches Hello World, checks
+  the exact `hello, world` glyphs and compares every canvas pixel against
+  the board frame. All three save and reopen independently.
+- Existing `asneo:moira-v1` and `asma3k:moira-v1` sessions reopen under
+  Neo2 and 3000. The old lowercase `neo` and `asma3k` firmware caches are
+  also found. Saving writes only canonical keys; SHA-256 checks confirm
+  byte-for-byte unchanged legacy RAM/flash, with the separate Neo session
+  unchanged during Neo2 migration.
+- The original Neo browser also installs AlphaWord into an existing saved
+  session through its firmware Manager. Browser `a`, then `b` input produces
+  exactly `ab` plus the document terminator and verified glyphs; explicit
+  save and cold reopen retain the document and cursor geometry.
+- Node/WASM acceptance passes for all three models, including malformed
+  RAM, invalid model IDs, wrong Neo capacity, and DebugTool installation
+  into a saved AlphaWord session. Firmware-free tests check every historical
+  storage alias and canonical precedence. The unversioned MAME fallback is
+  unchanged and unit-tested; actual MAME migration was tested in the earlier
+  two-model port described below, not rerun for this rename.
+
+New storage uses `ID:moira-v1`. Reads try that first, then historical Moira
+keys, then unversioned legacy keys. Old `asneo` means **Neo2**, never Neo.
+Legacy backups are read-only except for explicit Forget/Reset actions.
+The Neo2 and 3000 browser locks retain their old names so an older open tab
+cannot write concurrently with a renamed-model tab.
+
+Use [`tests/web/board-check.js`](tests/web/board-check.js) on a disposable
+test origin for exact System 3.15/3.01 glyph, RAM/cursor and canvas checks.
+Copy it into a uniquely named public scratch directory and import it from
+the browser console/tool. `boardChecks(Module, ID)` exposes bounded `until`
+for backend-only key stimuli and `untilBrowser` for actual browser input.
+Do not synchronously advance guest time while a browser key's dwell is
+pending: key release is serviced by the browser RAF loop.
+Hello World's one-based source line 1 is bitmap row 0, column 16 on either
+Neo and column 14 on 3000. Its menu item is row 2, column 4/2 respectively.
+Keep firmware and private saved fixtures out of the HTTP document root.
 
 ## Functional results
 
@@ -46,14 +89,14 @@ One local sample per backend/model, not a statistical or cross-device claim:
 
 | Model | Backend | Initialization | 31 guest seconds | Capacity | WASM memory |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Neo | MAME | 218 ms | 18.850 s | 1.64x | 49.875 MiB |
-| Neo | Moira | 25 ms | 3.822 s | 8.11x | 32 MiB |
-| AS3000 | MAME | 166 ms | 12.613 s | 2.46x | 34.625 MiB |
-| AS3000 | Moira | 17 ms | 2.038 s | 15.21x | 32 MiB |
+| Neo2 | MAME | 218 ms | 18.850 s | 1.64x | 49.875 MiB |
+| Neo2 | Moira | 25 ms | 3.822 s | 8.11x | 32 MiB |
+| 3000 | MAME | 166 ms | 12.613 s | 2.46x | 34.625 MiB |
+| 3000 | Moira | 17 ms | 2.038 s | 15.21x | 32 MiB |
 
 Initialization uses a warm local HTTP/cache path and excludes guest boot.
 WASM memory is the linear memory allocation, not browser RSS or total memory.
-Neo's optional Manager installation can grow that allocation to 46.125 MiB.
+Neo2's optional Manager installation can grow that allocation to 46.125 MiB.
 The interactive launcher remains real-time paced; these are uncapped tests.
 
 Each run starts the same disposable AlphaWord document containing `ab`,
@@ -88,15 +131,15 @@ Run the ordinary checks and optional saved-session startup installation:
 ```sh
 node --test tests/web/*.test.mjs
 ctest --test-dir native/build/board-tests --output-on-failure -j1
-native/build/board-tests/acceptance neo "$NEO_FIRMWARE"
-native/build/board-tests/acceptance as3000 "$AS3000_FIRMWARE"
-node native/check-web.cjs native/build/web/alphasmartweb.js neo "$NEO_FIRMWARE" "$STARTUP_APPLET"
-node native/check-web.cjs native/build/web/alphasmartweb.js as3000 "$AS3000_FIRMWARE" "$STARTUP_APPLET"
+python3 -B native/check-models.py native/build/board-tests/acceptance \
+  "$NEO2_FIRMWARE" "$EARLY_SMALLROM" "$AS3000_FIRMWARE" \
+  --wasm native/build/web/alphasmartweb.js --startup-applet "$STARTUP_APPLET" --usb
 ```
 
 `STARTUP_APPLET` must be a compatible package not already in the initial
 AlphaWord-only flash; it is optional. These WASM checks run in Node.
-Both native firmware directories must include Calculator for native acceptance.
+Both firmware directories must include Calculator for native acceptance.
+The early SmallROM is a separate private input, not selected from the model ID.
 
 For each model, run `acceptance MODEL FIRMWARE --mame-fixture` in a new,
 private disposable working directory. It creates `fixture/editor`, an ASM1

@@ -1,6 +1,8 @@
 // The host owns pacing and input; the shared board owns guest behavior.
+import {modelId} from "./models.js";
+
 export function keyUsage(code, machine) {
-    const neo = machine === "asmaneo2";
+    const neo = modelId(machine) !== "3000";
     if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3) - 65 + 4;
     if (/^Digit[1-9]$/.test(code)) return Number(code[5]) + 29;
     const keys = {
@@ -20,7 +22,7 @@ export function keyUsage(code, machine) {
     return keys[code] || 0;
 }
 
-export function runBrowser(wasm, canvas, machine, report, fail) {
+export function runBrowser(wasm, canvas, machine, report, fail, printKey) {
     const width = wasm._alpha_width(), height = wasm._alpha_height();
     canvas.width = width;
     canvas.height = height;
@@ -28,14 +30,23 @@ export function runBrowser(wasm, canvas, machine, report, fail) {
     const image = context.createImageData(width, height);
     const pressed = new Map();
     let previous = performance.now(), guestTicks = 0, elapsed = 0, work = 0, fraction = 0, running = true;
+    function press(usage, held) {
+        if (!pressed.has(usage)) {
+            pressed.set(usage, {until: guestTicks + 2458, held});
+            wasm._alpha_key(usage, 1);
+        }
+    }
+    if (printKey) {
+        printKey.onclick = () => {
+            canvas.focus();
+            press(66, false);
+        };
+    }
     canvas.addEventListener("keydown", event => {
         const usage = keyUsage(event.code, machine);
         if (!usage) return;
         event.preventDefault();
-        if (!pressed.has(usage)) {
-            pressed.set(usage, {until: guestTicks + 2458, held: true});
-            wasm._alpha_key(usage, 1);
-        }
+        press(usage, true);
     });
     canvas.addEventListener("keyup", event => {
         const usage = keyUsage(event.code, machine);

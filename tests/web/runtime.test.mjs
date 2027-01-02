@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 
+const url = text => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`;
+const models = await readFile(new URL("../../web/models.js", import.meta.url), "utf8");
 const source = await readFile(new URL("../../web/browser-runtime.js", import.meta.url), "utf8");
-const {keyUsage, runBrowser} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const {keyUsage, runBrowser} = await import(url(source.replace("./models.js", url(models))));
 
-test("map physical keys for both models", () => {
-    for (const machine of ["asmaneo2", "asma3k"]) {
-        const neo = machine === "asmaneo2";
+test("map physical keys for canonical and legacy models", () => {
+    for (const machine of ["Neo", "Neo2", "3000", "asmaneo2", "asma3k"]) {
+        const neo = machine !== "3000" && machine !== "asma3k";
         assert.equal(keyUsage("KeyA", machine), 4);
         assert.equal(keyUsage("KeyZ", machine), 29);
         assert.equal(keyUsage("Digit1", machine), 30);
@@ -20,7 +22,7 @@ test("map physical keys for both models", () => {
     }
 });
 
-["asmaneo2", "asma3k"].forEach(machine => test(`pace ${machine} ticks, release keys and stop after an error`, () => {
+["Neo", "Neo2", "3000"].forEach(machine => test(`pace ${machine} ticks, release keys and stop after an error`, () => {
     const events = new Map(), documentEvents = new Map();
     let next, runs = 0, released = 0, error = "", valid = true;
     const keys = [];
@@ -65,9 +67,9 @@ test("map physical keys for both models", () => {
         assert.equal(runs, hidden);
         globalThis.document.hidden = false;
         events.get("keydown")({code: "F9", preventDefault() {}});
-        assert.deepEqual(keys.at(-1), [machine === "asmaneo2" ? 88 : 66, 1]);
+        assert.deepEqual(keys.at(-1), [machine === "3000" ? 66 : 88, 1]);
         events.get("keydown")({code: "NumpadEnter", preventDefault() {}});
-        assert.deepEqual(keys.at(-1), [machine === "asmaneo2" ? 40 : 88, 1]);
+        assert.deepEqual(keys.at(-1), [machine === "3000" ? 88 : 40, 1]);
         valid = false;
         next(performance.now() + 40);
         assert.equal(error, "guest fault");

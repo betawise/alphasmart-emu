@@ -1,13 +1,30 @@
 # AlphaSmart Emulator
 
-The [native AlphaSmart Emulator](native/README.md) runs the AlphaSmart Neo
-and AlphaSmart 3000 using Dirk W. Hoffmann’s [Moira 68k CPU core](https://github.com/dirkwhoffmann/Moira).
+The [native AlphaSmart Emulator](native/README.md) runs the AlphaSmart Neo,
+Neo2 and 3000 using Dirk W. Hoffmann’s [Moira 68k CPU core](https://github.com/dirkwhoffmann/Moira).
 It provides a wxWidgets desktop application and the default headless runner
 for BetaWise. The browser uses the same Moira-based board implementation.
 MAME remains available for reference comparisons. Applet feature tests live in BetaWise.
 
 See the [alternative backend baseline](HISTORICAL-BACKENDS.md) for the
 verified MAME revision and historical experimental Unicorn dependency.
+The [original Neo audit](NEO-PARITY.md) records model coverage and the
+remaining work toward three-model parity.
+
+The public model IDs are `Neo` (2 MiB, ISP1161), `Neo2` (4 MiB, ISP1763)
+and `3000` (1 MiB). SmallROM is a separate firmware input: its revision
+determines the native applet ceiling together with flash capacity, not the
+model name. Both known Neo SmallROMs can be selected on either Neo model;
+USB use requires firmware with a driver compatible with the selected chip.
+
+On Neo and Neo2, connect the virtual USB printer, open the document in
+AlphaWord, and press **Print** (F14 or **Press Print key**). In the desktop
+app, the controls are in **Device**. In the browser they are below the
+display. Use **Save USB printout** or **Download USB printout** to export
+the captured printer-language bytes as a `.prn` file. The export includes
+all jobs collected in the current emulator instance. Export before closing
+the desktop session or reloading the browser; printouts are separate from
+the saved device RAM and flash.
 
 ## Browser build
 
@@ -46,12 +63,11 @@ restores its saved RAM and flash. Use **Reset saved session** under
 launch boots from the firmware and saves a new session. Remembered ROMs
 are kept.
 
-Previous MAME browser sessions are imported without overwriting the
-original IndexedDB records. New checkpoints use a separate Moira key.
-Neo also recognizes records saved under its former `asneo` model name.
-Explicitly resetting a model removes its current and former copies.
-Sessions contain battery-backed RAM and flash, not live CPU state;
-reopening boots firmware.
+Previous MAME and pre-rename Moira browser sessions are imported without
+overwriting the original IndexedDB records. Old `asmaneo2` and `asneo`
+sessions map to `Neo2`. New checkpoints use canonical model IDs.
+Explicitly resetting a model removes all its saved copies. Sessions contain
+battery-backed RAM and flash, not live CPU state; reopening boots firmware.
 The speed indicator reports unthrottled capacity (guest seconds per host
 execution/rendering second), while interactive execution is paced to real
 time and pauses in hidden tabs. This is not MAME's speed-percent metric.
@@ -60,8 +76,9 @@ Firmware-free frontend checks and private-ROM WASM acceptance:
 
 ```sh
 node --test tests/web/*.test.mjs
-node native/check-web.cjs native/build/web/alphasmartweb.js neo /private/neo
-node native/check-web.cjs native/build/web/alphasmartweb.js as3000 /private/as3000
+node native/check-web.cjs native/build/web/alphasmartweb.js Neo /private/neo
+node native/check-web.cjs native/build/web/alphasmartweb.js Neo2 /private/neo2
+node native/check-web.cjs native/build/web/alphasmartweb.js 3000 /private/as3000
 ```
 
 The acceptance check boots the battery dialogs, types into AlphaWord,
@@ -71,9 +88,9 @@ needs its LCD font. This test runs WASM in Node, not a browser UI.
 See [browser validation](WEB-VALIDATION.md) for local browser results,
 MAME comparisons and the disposable-session benchmark procedure.
 
-Fresh Pages sessions start with DebugTool, Hello World, and MicroPython
+Fresh sessions start with DebugTool, Hello World, and MicroPython
 Extra from [BetaWise v0.3](https://github.com/betawise/betawise/releases/tag/v0.3).
-The Neo also gets UCBLogo and the standard Neo terminal font. A user-supplied
+Both Neos also get UCBLogo and the standard Neo terminal font. A user-supplied
 applet takes precedence. Local builds download and verify that release by
 default; set `BETAWISE_APPLETS_ZIP` to reuse a local copy. Applet source, including pinned
 upstream dependencies, is available at the [BetaWise release source

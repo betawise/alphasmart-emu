@@ -204,8 +204,7 @@ void Frames(Model model, const char* folder, const char* session) {
 int main(int argc, char** argv) try {
     if(argc == 4) {
         std::string_view model = argv[1];
-        Require(model == "neo" || model == "as3000", "unknown model");
-        Frames(model == "neo" ? Model::Neo : Model::AS3000, argv[2], argv[3]);
+        Frames(ParseModel(model), argv[2], argv[3]);
         return 0;
     }
 #ifdef ALPHA_UNICORN

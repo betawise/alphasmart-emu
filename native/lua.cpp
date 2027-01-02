@@ -46,8 +46,12 @@ static Probe cpu;
 static auto& board = cpu.board;
 
 static int Load(lua_State* L) {
-    auto classic = lua_toboolean(L,1);
-    Media media{classic ? Model::AS3000 : Model::Neo, {}, {}, 0};
+    // String IDs are the public API. Retain the old bool/arg9 calling
+    // convention only for the MAME-compatibility adapter.
+    auto model = lua_type(L,1) == LUA_TSTRING ? ParseModel(lua_tostring(L,1))
+        : lua_toboolean(L,1) ? Model::AS3000 : lua_toboolean(L,9) ? Model::Neo : Model::Neo2;
+    bool classic = !IsNeo(model);
+    Media media{model, {}, {}, 0};
     if(lua_isstring(L,2)) {
         media.flash = ReadFile(lua_tostring(L,2));
         if(lua_isstring(L,6)) {
@@ -60,7 +64,7 @@ static int Load(lua_State* L) {
                          ReadFile(luaL_checkstring(L,5)), lua_isstring(L,6) ? ReadFile(lua_tostring(L,6)) : Bytes{},
                          classic ? ReadFile(luaL_checkstring(L,7)) : Bytes{});
     }
-    if(media.flash.size() != (classic ? 0x100000 : lua_toboolean(L,9) ? 0x200000 : 0x400000)) return luaL_error(L,"flash geometry");
+    if(media.flash.size() != FlashSize(media.model)) return luaL_error(L,"flash geometry");
     if(lua_isstring(L,3)) {
         Storage storage{media.flash,ReadFile(lua_tostring(L,3))};
         if(classic && storage.ram.size()==0x40000)
@@ -87,6 +91,7 @@ static int Reset(lua_State* L) {
     if(!board.classic || cpu.inTap || board.ez.d11.vbus)
         return luaL_error(L, "reset requires an offline AS3000 at a frame boundary");
     Board fresh;
+    fresh.model = Model::AS3000;
     fresh.classic = true;
     fresh.ram = std::move(board.ram);
     fresh.flash = std::move(board.flash);
@@ -108,6 +113,40 @@ static int StorageData(lua_State* L) {
     } else {
         lua_pushlstring(L,reinterpret_cast<const char*>(board.flash.data()),board.flash.size());
     }
+    return 1;
+}
+
+static int Printer(lua_State* L) {
+    if(board.classic) return luaL_error(L,"USB printing requires Neo or Neo2");
+    if(lua_isboolean(L,1)) board.usb.AttachPrinter(lua_toboolean(L,1));
+    auto bytes = board.usb.printer.Output();
+    lua_pushlstring(L,bytes.empty() ? "" : reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    return 1;
+}
+
+static int Serial(lua_State* L) {
+    if(board.classic) return luaL_error(L, "Serial peers require Neo or Neo2");
+    auto channel = luaL_checkinteger(L, 1);
+    luaL_argcheck(L, channel == 1 || channel == 2, 1, "expected UART 1 or 2");
+    auto& uart = board.uart[channel-1];
+    uart.SetClock(board.ClockHz());
+    if(lua_isinteger(L, 2)) {
+        auto baud = lua_tointeger(L, 2);
+        auto bits = luaL_optinteger(L, 4, 8);
+        std::string_view parity = luaL_optstring(L, 5, "none");
+        luaL_argcheck(L, baud >= 0 && baud <= 115200, 2, "expected a baud rate of 0–115200");
+        luaL_argcheck(L, bits == 7 || bits == 8, 4, "expected 7 or 8 data bits");
+        luaL_argcheck(L, parity == "none" || parity == "odd" || parity == "even", 5, "invalid parity");
+        bool sir = lua_isnoneornil(L, 3) ? channel == 2 : lua_toboolean(L, 3);
+        uart.Attach(baud, sir, bits, parity != "none", parity == "odd");
+    } else if(!lua_isnoneornil(L, 2)) {
+        size_t size;
+        auto* data = luaL_checklstring(L, 2, &size);
+        uart.Queue({reinterpret_cast<const uint8_t*>(data), size});
+    }
+    board.UpdateUartInterrupt(channel-1);
+    auto output = uart.TakeOutput();
+    lua_pushlstring(L, output.empty() ? "" : reinterpret_cast<const char*>(output.data()), output.size());
     return 1;
 }
 
@@ -300,7 +339,7 @@ int main(int argc,char** argv) try {
     std::unique_ptr<lua_State,decltype(&lua_close)> state(luaL_newstate(),lua_close);
     auto L = cpu.lua = state.get();
     luaL_openlibs(L);
-    const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"register",Register},{"memory",Memory},
+    const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"printer",Printer},{"serial",Serial},{"register",Register},{"memory",Memory},
         {"pixel",Pixel},{"display",Display},{"tap",Tap},{"key",Key},{"stack",Stack},{"watch",Watch},{"run",Run},{nullptr,nullptr}};
     luaL_newlib(L,api);
 #ifdef ALPHA_UNICORN

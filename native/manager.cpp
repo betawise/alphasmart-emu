@@ -13,8 +13,23 @@ using Block = std::span<const u8>;
 constexpr unsigned ManagerBlock = 1024;
 constexpr unsigned ManagerPacket = 8;
 constexpr unsigned UsbFrame = (Crystal + 999) / 1000;
-constexpr unsigned NeoUsbDeadline = 0x4356;
-constexpr unsigned NeoUsbMode = 0x13d02;
+
+struct NeoManagerState {
+    unsigned deadline, mode;
+};
+
+NeoManagerState ManagerState(const Bytes& flash) {
+    // The stock USB keyboard handoff writes its deadline and configuration
+    // flag in different RAM locations in these identified System builds.
+    switch(IdentifyNeoSystem(flash)) {
+    case NeoSystem::V32: return {0x4276, 0x595e};
+    case NeoSystem::V34: return {0x428a, 0x7d0c};
+    case NeoSystem::V37: return {0x428a, 0xf522};
+    case NeoSystem::V38SC: return {0x4300, 0x137fe};
+    case NeoSystem::V315: return {0x4356, 0x13d02};
+    default: throw std::runtime_error("Manager USB state is unknown for this Neo System");
+    }
+}
 
 class Manager {
     Machine& cpu;
@@ -194,6 +209,7 @@ public:
     bool Install(Block applet, const Emulator::Progress& progress) {
         const uint64_t ram = uint64_t(be32(applet.data()+8)) + be32(applet.data()+0x80);
         if(ram > board.ram.size()) throw std::runtime_error("Applet requires too much RAM");
+        const auto usb = board.classic ? NeoManagerState{} : ManagerState(board.flash);
         Wait("Firmware did not reach idle", [&] { return cpu.isStopped(); });
         if(board.classic) {
             board.ez.d11.cable_attach();
@@ -204,14 +220,14 @@ public:
             // reopening can arm the same absolute deadline as the saved one.
             // Failed or duplicate installs discard the trial, preserving
             // the live session.
-            std::fill_n(board.ram.begin() + NeoUsbDeadline, 4, 0xff);
+            std::fill_n(board.ram.begin() + usb.deadline, 4, 0xff);
             board.usb.upstream(1, 0, 0, 0, nullptr, nullptr, 0);
         }
         Enumerate(4);
         Wait("Firmware did not enter USB keyboard mode", [&] {
             if(!board.classic)
-                return (board.ram[NeoUsbMode] & 0x80) &&
-                       be32(board.ram.data() + NeoUsbDeadline) != 0xffffffff;
+                return (board.ram[usb.mode] & 0x80) &&
+                       be32(board.ram.data() + usb.deadline) != 0xffffffff;
             constexpr std::string_view attached = "Attached to PC";
             return std::equal(attached.begin(), attached.end(), board.ez.lcd[0].text.begin());
         });

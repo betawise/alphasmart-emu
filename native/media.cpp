@@ -32,10 +32,77 @@ bool AppletMatches(const Bytes& flash, size_t position, const Bytes& applet) {
                        [](uint8_t byte) { return byte == 255; });
 }
 
+std::string_view ModelId(Model model) {
+    switch(model) {
+    case Model::Neo: return "Neo";
+    case Model::Neo2: return "Neo2";
+    case Model::AS3000: return "3000";
+    }
+    throw std::invalid_argument("Unknown model");
+}
+
+Model ParseModel(std::string_view id) {
+    if(id == "Neo" || id == "asmaneo" || id == "asneo1") return Model::Neo;
+    // Lowercase neo historically selected the 4 MiB model.
+    if(id == "Neo2" || id == "neo" || id == "asmaneo2" || id == "asneo") return Model::Neo2;
+    if(id == "3000" || id == "as3000" || id == "asma3k") return Model::AS3000;
+    throw std::invalid_argument("Expected model Neo, Neo2 or 3000");
+}
+
+NeoSystem IdentifyNeoSystem(const Bytes& flash) {
+    struct Build { unsigned base; std::string_view date; NeoSystem system; };
+    constexpr Build builds[] = {
+        {0x1c0000, "Mar 20 2006, 12:12:10", NeoSystem::V32},
+        {0x10000, "Sep 06 2007, 11:13:31", NeoSystem::V34},
+        {0x10000, "Oct 16 2008, 16:38:33", NeoSystem::V37},
+        {0x10000, "Jun 15 2009, 14:37:31", NeoSystem::V38SC},
+        {0x10000, "Jul 11 2013, 09:44:53", NeoSystem::V315}
+    };
+    const std::string_view bytes(reinterpret_cast<const char*>(flash.data()), flash.size());
+    for(const auto& build : builds)
+        if(bytes.size() > build.base + 0x30 && bytes.substr(build.base+6,12) == "System 3 Neo" &&
+           bytes.substr(build.base+0x19,build.date.size()) == build.date) return build.system;
+    return NeoSystem::Unknown;
+}
+
+bool NeoUsbDriverMatches(Model model, const Bytes& flash) {
+    if(!IsNeo(model)) return true;
+    auto system = IdentifyNeoSystem(flash);
+    if(system == NeoSystem::Unknown) return true;
+    if(system != NeoSystem::V315) return model == Model::Neo;
+    // System 3.15 chooses the 1763 at decimal SmallROM revision 14.
+    bool isp1763 = unsigned(flash[0x414])*10 + flash[0x415] >= 14;
+    return (model == Model::Neo2) == isp1763;
+}
+
+size_t AppletCeiling(Model model, const Bytes& flash) {
+    if(flash.size() != FlashSize(model)) throw std::runtime_error("Wrong flash geometry");
+    if(!IsNeo(model)) return 0xc0000;
+    if(IdentifyNeoSystem(flash) == NeoSystem::V32) return 0x1c0000;
+    // Match System 3.15 at $417094: on <=2 MiB boards, a zero
+    // SmallROM revision tens byte reserves the final 64 KiB.
+    return flash.size() <= 0x200000 && !flash[0x414] ? 0x1f0000 : flash.size();
+}
+
+size_t AppletWritableEnd(Model model, const Bytes& flash) {
+    // The update package's compatibility segment begins at $5ffc00.
+    return std::min(AppletCeiling(model, flash), size_t(0x1ffc00));
+}
+
 size_t AppletPosition(Model model, const Bytes& flash, const Bytes& applet) {
-    bool neo = model == Model::Neo;
-    size_t pos = neo ? 0x70000 : 0x8000;
-    size_t end = neo ? 0x1ffc00 : 0xc0000;
+    size_t pos = 0x8000;
+    if(IsNeo(model)) {
+        switch(IdentifyNeoSystem(flash)) {
+        case NeoSystem::V32: break; // Old directory below high-flash System.
+        case NeoSystem::V34: case NeoSystem::V37: case NeoSystem::V38SC:
+            pos = 0x50000;
+            break;
+        default:
+            pos = 0x70000;
+            break;
+        }
+    }
+    size_t end = AppletWritableEnd(model, flash);
     if(flash.size() < end || !ValidApplet(applet.data(), applet.size()) ||
        be32(applet.data() + 4) != applet.size()) {
         throw std::runtime_error("Invalid SmartApplet package");
@@ -76,11 +143,14 @@ Media Assemble(Model model, const Bytes& small, const Bytes& system,
             throw std::runtime_error("Invalid Neo reset image");
         if(system.size() < 0x70 || std::string_view((const char*)system.data()+6, 12) != "System 3 Neo")
             throw std::runtime_error("Expected Neo System 3");
-        flash.assign(4 << 20, 255);
+        flash.assign(FlashSize(model), 255);
         std::copy(small.begin(), small.end(), flash.begin());
 
-        // The first 1 KiB transfer includes the directory itself. Each entry
-        // describes logical bytes, followed by padding to the next transfer.
+        // Packaged systems normally pad each segment to 1 KiB. The earlier
+        // high-flash layout ends with a compact secondary marker and trailer.
+        bool compact = system.size() == 0x40018 && be32(&system[0x50]) == 0x5c0000 &&
+                       be32(&system[0x54]) == 0x40000 && be32(&system[0x58]) == 0x406000 &&
+                       be32(&system[0x5c]) == 0x14 && !be32(&system[0x60]) && !be32(&system[0x64]);
         size_t consumed = 0;
         for(size_t entry = 0x50; ; entry += 8) {
             if(entry == 0x70) throw std::runtime_error("Unterminated segment directory");
@@ -90,7 +160,7 @@ Media Assemble(Model model, const Bytes& small, const Bytes& system,
             unsigned dest = address - base;
             if(!count || dest < small.size() || dest >= limit || count > limit - dest)
                 throw std::runtime_error("Invalid Neo segment range");
-            unsigned padded = (count + 1023) & ~1023u;
+            unsigned padded = compact ? count : (count + 1023) & ~1023u;
             if(padded > limit - dest || padded > system.size() - consumed)
                 throw std::runtime_error("Incomplete Neo transfer");
             std::copy_n(system.begin()+consumed, padded, flash.begin()+dest);

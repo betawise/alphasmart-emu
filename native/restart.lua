@@ -2,7 +2,7 @@
 -- Exercise the stock applet installed on another emulator's board.
 local machine = manager.machine
 local mem = machine.devices[":maincpu"].spaces.program
-local neo = machine.system.name == "asmaneo2"
+local neo = machine.system.name ~= "asma3k"
 local document = neo and 0x1529c or 0x4758
 local selection = neo and 0x3ebf or 0x3e2d
 local tape = neo and 0x7c520 or 0x3c538
