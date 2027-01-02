@@ -1,5 +1,8 @@
 # MC68000 first-word comparison
 
+These results are historical. See the [audit overview](README.md) for the
+current Moira check and the archived comparison.
+
 Each column covers all 65,536 first words in supervisor mode with zero-filled
 extension data. One decoder bug can affect many distinct words.
 The [reference](README.md) includes the original 68000 addressing and size
@@ -51,7 +54,7 @@ data makes them trap.
 
 ## Scope
 
-[Moira](moira.cpp) and [Musashi](musashi.c) execute one instruction from
+[Moira](moira.cpp) and Musashi execute one instruction from
 reset with synthetic memory, Dn = 2 and An = $8000. The probes record the
 first exception and discard writes. For a legal word, a divide-by-zero,
 CHK, TRAP or odd-target exception is distinct from an illegal or Line A/F
@@ -59,47 +62,20 @@ decode. The probes do not compare prefetch timing, PC advancement, registers,
 flags, or the order of data faults. In particular, zero differences does
 not establish correct execution of every legal instruction.
 
-[Unicorn](unicorn.c) and QEMU use the actual system-mode translators.
-[Instrumentation](instrument.py) substitutes the first word just before
+Unicorn and QEMU use the actual system-mode translators.
+The instrumentation substitutes the first word just before
 dispatch, runs one translation per word with fresh TCG operations, then
 discards the translation before host code generation. The probe checks
 supervisor mode and observes the handler, exception emitted by gen_exception
-and bytes consumed. [Analysis](cores.py) checks handler families and lengths
+and bytes consumed. The scorer checks handler families and lengths
 for ordinary instructions. It compares the exception class for reserved
 words, even when the handler read extension data before rejecting the word.
 An internal QEMU size assertion is intercepted and counted separately.
 No guest execution or runtime helper behavior is inferred from translated
 code. Varying the extension data can change the results for later CPUs.
 
-## Reproduce
-
-Use the [local checkout audit](local.md) for QEMU and Unicorn development.
-The original archive-based results use a different Unicorn revision.
-
-From the AlphaSmart workspace root, supply the directory of the pinned
-[Moira](https://github.com/dirkwhoffmann/Moira/tree/a029fe02f748ada12db04375f336a6c195825e0f)
-library built by BetaWise with address errors enabled and disassembly off.
-Use Linux, Bash, Python 3.12+ with venv for the pinned QEMU, a C/C++20
-toolchain, CMake, Make, Ninja, pkg-config, GLib and zlib development files,
-curl and tar. Set QEMU_PYTHON to an absolute path if python3 is older.
-
-```sh
-bash alphasmart-emu/tests/m68000/run-cores.sh betawise/toolchain/build/moira/96ed6430789d67e9fbafbb1b
-```
-
-[The driver](run-cores.sh) downloads pinned codeload sources into private
-disk scratch, instruments only the copies, builds serially, and removes
-them on exit. Set CORE_ARCHIVES to an absolute directory containing the
-same mus.tgz, uc.tgz, qemu.tgz, keycodemapdb.tgz, berkeley-softfloat-3.tgz
-and berkeley-testfloat-3.tgz archives for offline use. Subproject revisions
-come from QEMU's wrap files. No firmware, AI service or Python analysis
-packages are needed. Append `--verbose` to print each differing word
-or `--strict` to fail if any differ. Incomplete or unordered probe output
-always fails.
-
-The separate [public API check](model.c) links against an uninstrumented
-library. Compile with `cc model.c -lunicorn -o /path/to/scratch/model` from
-this directory and run the resulting executable. The upstream revision
+The separate public API check used an uninstrumented Unicorn library.
+The upstream revision
 executes RTD under ID 1 and traps under ID 0. Debian 2.0.1.post1-1+b1
 traps under both IDs. Both builds accepted LINK.L and rejected TRAPV and
 RTR in this check. The table above uses the pinned upstream build.

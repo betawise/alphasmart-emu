@@ -7,7 +7,6 @@ from pathlib import Path
 
 RESULT = struct.Struct("<42I")
 NO_DIFFERENCE = 1 << 24
-CORES = ("moira", "musashi", "qemu", "slot-zero", "unicorn")
 REGISTERS = [f"D{i}" for i in range(8)] + [f"A{i}" for i in range(7)]
 REGISTERS.extend(["USP", "SSP", "SR", "PC"])
 
@@ -123,5 +122,4 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--details", action="store_true", help="print expected/actual values")
     args = parser.parse_args()
-    for name in CORES:
-        summarize(args.directory, name, args.details)
+    summarize(args.directory, "moira", args.details)

@@ -10,7 +10,6 @@ from audit import cases, compare, read_memory
 from execute import FORMS, Processor
 from machine import BUS, LONG, REGISTER_NAMES
 
-CORES = ("moira", "musashi", "qemu", "slot-zero", "unicorn")
 RESULT = struct.Struct("<42I")
 DELTA = struct.Struct("<I")
 NAMES = (*REGISTER_NAMES, "sr", "pc")
@@ -19,7 +18,6 @@ NAMES = (*REGISTER_NAMES, "sr", "pc")
 class Results:
     def __init__(self, stack, directory, name):
         self.name = name
-        self.host = name in {"unicorn", "slot-zero"}
         self.output = stack.enter_context((directory / f"{name}.out").open("rb"))
         self.changes = stack.enter_context((directory / f"{name}.delta").open("rb"))
         self.counts = defaultdict(Counter)
@@ -32,9 +30,7 @@ class Results:
         """Reconstruct the core's complete final RAM from lossless sparse deltas."""
         record = RESULT.unpack(self.output.read(RESULT.size))
         if record[38] == LONG:
-            if record != (LONG,) * 42 or self.name != "unicorn":
-                raise ValueError("Unexpected incomplete record")
-            return None, None
+            raise ValueError("Unexpected incomplete record")
         expected = test["final"]
         correction = 0 if cpu.stopped else 4
         state = tuple(expected[key] for key in NAMES[:-1])
@@ -101,12 +97,12 @@ class Results:
                 flags = (actual["sr"] ^ final["sr"]) & 0x15
                 self.sample("invalid BCD result or XZC", byte or flags)
                 self.sample("invalid BCD byte", byte)
-        if cpu.undefined and same_event and not (self.host and event):
+        if cpu.undefined and same_event:
             bits = (actual["sr"] ^ final["sr"]) & cpu.undefined
             self.sample("undefined flags", bits)
             if not differences and target is None:
                 self.sample("undefined flags on matching defined state", bits)
-        if not cpu.fault or not same_event or self.host:
+        if not cpu.fault or not same_event:
             return
         if FORMS[cpu.opcode].row == "UNLK":
             self.sample("UNLK fault USP", actual["usp"] != final["usp"])
@@ -150,17 +146,9 @@ class Results:
         if cpu.vector and canonical:
             subset = self.counts[group + " canonical"]
             subset["total"] += 1
-            if actual is None:
-                subset["incomplete"] += 1
-        if actual is None:
-            counts["incomplete"] += 1
-            return
         if event != cpu.vector:
             self.events[group][cpu.vector, event] += 1
             differences = {"event": (cpu.vector, event)}
-        elif event and self.host:
-            counts["event only"] += 1
-            return
         else:
             # A different frame length precludes interpreting offsets as a
             # 68000 frame. Report the stack mismatch, not fabricated fields.
@@ -230,16 +218,14 @@ def run(directory, details):
     if len(paths) != 127:
         raise ValueError("Expected 127 corpus files")
     with ExitStack() as stack:
-        readers = [Results(stack, directory, name) for name in CORES]
+        reader = Results(stack, directory, "moira")
         for path in paths:
             family = path.name.removesuffix(".json.bin")
             for index, test in cases(path):
                 cpu = Processor(test["initial"])
                 cpu.step()
-                for reader in readers:
-                    reader.score(cpu, test, family, index, details)
-        for reader in readers:
-            reader.finish()
+                reader.score(cpu, test, family, index, details)
+        reader.finish()
 
 
 if __name__ == "__main__":

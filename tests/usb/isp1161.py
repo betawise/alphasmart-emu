@@ -1,9 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Alpaxo Systems
 # SPDX-License-Identifier: BSD-3-Clause
-"""Check the Neo SmallROM USB updater on MAME and optionally Moira."""
+"""Check the Neo SmallROM USB updater through the Moira runner."""
 import argparse
 import hashlib
-import json
 import os
 from pathlib import Path
 import socket
@@ -113,7 +112,7 @@ def check_controller(binary, folder, machine, roms, image):
     assert flash.read_bytes() == image, machine
 
 
-def run(binary, folder, small, firmware, mixed, moira, mame_plugins):
+def run(binary, folder, small, firmware, mixed):
     machine = "asmaneo"
     image = bytearray(small.ljust(NEO1_SIZE, b"\xff"))
     roms = folder / "roms"
@@ -127,9 +126,8 @@ def run(binary, folder, small, firmware, mixed, moira, mame_plugins):
         image[0x10000:0x70000] = system[:0x60000]
         image[0x6000:0x6400] = system[0x60000:0x60400]
         image[0x1ffc00:] = system[0x60400:]
-        # Leave NVRAM absent to exercise each backend's firmware assembler.
-        if moira:
-            (early / "smallos3kneorom.os3kos").write_bytes(small)
+        # Leave NVRAM absent to exercise the firmware assembler.
+        (early / "smallos3kneorom.os3kos").write_bytes(small)
         flash = folder / "nvram" / machine / "flashnv"
     else:
         late = (firmware / "smallos3kneorom.os3kos").read_bytes()
@@ -142,22 +140,13 @@ def run(binary, folder, small, firmware, mixed, moira, mame_plugins):
         check_controller(binary, folder / "neo2-controller", "asmaneo2", roms,
                          small.ljust(NEO2_SIZE, b"\xff"))
         flash = saved_flash(folder, machine, image)
-    plugin = folder / "plugins/isp1161"
-    plugin.mkdir(parents=True)
-    (plugin / "init.lua").write_bytes(Path(__file__).with_suffix(".lua").read_bytes())
-    (plugin / "plugin.json").write_text(json.dumps({"plugin": dict(
-        name="isp1161", description="Neo USB test", version="1", author="BetaWise",
-        type="plugin", start="false")}))
     with socket.socket() as server:
         server.bind(("127.0.0.1", 0))
         server.listen(1)
         server.settimeout(10)
         (folder / "link.usb").write_text(f"socket.127.0.0.1:{server.getsockname()[1]}")
-        plugin_path = str(plugin.parent)
-        if not moira:
-            plugin_path += f";{mame_plugins}"
         cmd = command(binary, machine, roms) + [
-            "-plugins", "-plugin", "isp1161", "-pluginspath", plugin_path,
+            "-autoboot_script", HERE / "isp1161.lua",
             "-usbc", "link.usb", "-seconds_to_run", "30"]
         done = folder / "done"
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", ISP1161_DONE=str(done))
@@ -178,27 +167,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("smallrom", type=Path, help="private 2005 SmallROM")
     parser.add_argument("firmware", type=Path, help="directory with Neo2 SmallROM and System 3.15")
-    parser.add_argument("--mame", type=Path, required=True)
-    parser.add_argument("--mame-plugins", type=Path, help="MAME's stock plugins directory")
-    parser.add_argument("--moira", type=Path, help="BetaWise MAME-compatible Moira runner")
+    parser.add_argument("--moira", type=Path, required=True, help="BetaWise Moira launcher")
     parser.add_argument("--scratch", type=Path, required=True, help="disk-backed scratch parent")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run without -O; these checks use assertions")
     small = args.smallrom.read_bytes()
     assert hashlib.sha256(small).hexdigest() == "485dac693df00c8149da688bb69c9b51494dacdb512e4cfd9dd9e932498bb81d"
-    mame_plugins = (args.mame_plugins or args.mame.resolve().parent / "plugins").resolve()
-    if not (mame_plugins / "boot.lua").is_file():
-        parser.error("Supply MAME's stock plugins directory with --mame-plugins")
-    for name, runner in (("MAME", args.mame), ("Moira", args.moira)):
-        if runner is None:
-            continue
-        for mixed in (False, True):
-            with tempfile.TemporaryDirectory(prefix="isp1161-", dir=args.scratch.resolve()) as directory:
-                run(runner.resolve(), Path(directory), small, args.firmware.resolve(), mixed,
-                    name == "Moira", mame_plugins)
-            image = "SmallROM + System 3.15" if mixed else "SmallROM only"
-            print(f"PASS {name}: {image}, updater enumeration, staging and unchanged flash", flush=True)
+    for mixed in (False, True):
+        with tempfile.TemporaryDirectory(prefix="isp1161-", dir=args.scratch.resolve()) as directory:
+            run(args.moira.resolve(), Path(directory), small, args.firmware.resolve(), mixed)
+        image = "SmallROM + System 3.15" if mixed else "SmallROM only"
+        print(f"PASS Moira: {image}, updater enumeration, staging and unchanged flash", flush=True)
 
 
 if __name__ == "__main__":

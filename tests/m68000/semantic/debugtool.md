@@ -70,14 +70,8 @@ See [MC68000UM, Figure 6-7](https://www.nxp.com/docs/en/reference-manual/MC68000
 and the [DragonBall VZ](https://www.nxp.com/docs/en/user-guide/MC68VZ328UM.pdf#page=153)
 and [DragonBall EZ vector tables](https://www.nxp.com/docs/en/reference-manual/MC68EZ328UM.pdf#page=69).
 
-The [AS3000 check](check-debugtool.sh) assembles the bytes with GNU m68k
-binutils, loads them into disposable scratch, invokes the built applet
-through its dialog and checks the return value and original vector.
-It requires the local MAME build, test ROM and DebugTool artifacts.
-Run from the workspace root with
-`bash alphasmart-emu/tests/m68000/semantic/check-debugtool.sh`.
-
-The local MAME AS3000 run using the 3.01 ROM returned 00004E71,
+The historical MAME AS3000 check loaded the probe into disposable scratch
+and invoked DebugTool through its dialog. With the 3.01 ROM, it returned 00004E71,
 00002100 and 00007055, with the original vector restored after each call.
 These are simulator checks only. The Lua harness loads the bytes directly
 into applet scratch and enters `0x0+` in the function field through the

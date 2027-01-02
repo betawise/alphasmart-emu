@@ -42,7 +42,7 @@ def Compare(work, args, model, folder):
     for name, runner in runners.items():
         directory = work / model / name
         directory.mkdir(parents=True)
-        Run(directory, runner, model, folder, '--mame-fixture')
+        Run(directory, runner, model, folder, '--fixture')
         fixtures[name] = directory / 'fixture'
     # Only the immediate post-install checkpoint has known differences.
     # Never allow those through the subsequent reboot comparison.

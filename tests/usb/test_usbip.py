@@ -1,17 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Alpaxo Systems
 # SPDX-License-Identifier: BSD-3-Clause
-"""Wire-level checks against the bridge, independent of MAME/controller code."""
+"""Wire-level checks against the native bridge with a simulated firmware peer."""
 import asyncio
 import importlib.util
 import pathlib
-import os
 import struct
 import unittest
 
-if 'MAME_SOURCE_ROOT' in os.environ:
-    path = pathlib.Path(os.environ['MAME_SOURCE_ROOT']) / 'scripts/alphasmart/usbip.py'
-else:
-    path = pathlib.Path(__file__).resolve().parents[2] / 'native/usbip_protocol.py'
+path = pathlib.Path(__file__).resolve().parents[2] / 'native/usbip_protocol.py'
 spec = importlib.util.spec_from_file_location('bridge', path)
 bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)

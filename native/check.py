@@ -4,9 +4,6 @@
 import argparse
 import hashlib
 import json
-import os
-import shutil
-import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -61,54 +58,11 @@ def record(raw, destination):
     destination.write_text(json.dumps({'format': 'neo-lcd-v1', 'samples': samples}))
 
 
-def replay(work, firmware, binary, text):
-    roms = work / 'roms/asmaneo2'
-    nvram = work / 'nvram/asmaneo2'
-    config = work / 'cfg'
-    for path in (roms, nvram, config):
-        path.mkdir(parents=True)
-    small, system, applet = (firmware / name for name in INPUTS)
-    for path in (small, system):
-        shutil.copyfile(path, roms / path.name)
-    flash = bytearray(b'\xff' * 0x400000)
-    flash[:small.stat().st_size] = small.read_bytes()
-    source = 0
-    package = system.read_bytes()
-    for pos in range(0x50, 0x70, 8):
-        address, length = struct.unpack_from('>II', package, pos)
-        if not address:
-            break
-        offset = address - 0x400000
-        size = (length + 1023) & ~1023
-        flash[offset:offset + size] = package[source:source + size]
-        source += size
-    flash[0x70000:0x70000 + applet.stat().st_size] = applet.read_bytes()
-    (nvram / 'flashnv').write_bytes(flash)
-    (config / 'asmaneo2.cfg').write_text(
-        '<mameconfig version="10"><system name="asmaneo2"><input>'
-        '<port tag=":NOR_PROFILE" type="CONFIG" mask="1" defvalue="0" value="1" />'
-        '</input></system></mameconfig>')
-    shutil.copyfile(WORKSPACE / 'betawise/tests/mame/asneo/NeoLCD.lua', work / 'NeoLCD.lua')
-    (work / 'input.txt').write_text(text)
-    script = Path(__file__).with_name('parity.lua').resolve()
-    subprocess.run([binary.resolve(), 'asmaneo2', '-noreadconfig', '-rompath', work / 'roms',
-                    '-video', 'none', '-sound', 'none', '-nothrottle', '-seconds_to_run', '36',
-                    '-autoboot_delay', '0', '-autoboot_script', script],
-                   env=dict(os.environ, SDL_VIDEODRIVER='dummy'), cwd=work,
-                   check=True, timeout=90)
-    capture = work / 'mame.lcd.json'
-    compare([capture], work / 'font.png', work / 'mame', screen_size=(264, 65))
-    if json.loads(capture.read_text()) != json.loads((work / 'neo.lcd.json').read_text()):
-        raise ValueError('MAME and AlphaSmart Emulator controller RAM or flags differ')
-    print('PASS MAME parity, exact controller RAM and flags')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     parser.add_argument('--firmware', type=Path, default=WORKSPACE / 'Ghidra/Alphasmart Neo/SmartApplets')
     parser.add_argument('--text', default='hello from alphasmart emulator')
-    parser.add_argument('--mame', type=Path)
     args = parser.parse_args()
     if not 1 <= len(args.text) <= 43 or set(args.text) - set('abcdefghijklmnopqrstuvwxyz '):
         parser.error('expected 1-43 lowercase letters or spaces')
@@ -126,8 +80,6 @@ def main():
         record(raw.read_bytes(), actual)
         compare([actual], expected, work / 'comparison', screen_size=(264, 65))
         print(f'PASS AlphaWord {args.text!r}, three stable samples, 264x65 exact')
-        if args.mame:
-            replay(work, args.firmware, args.mame, args.text)
 
 
 if __name__ == '__main__':

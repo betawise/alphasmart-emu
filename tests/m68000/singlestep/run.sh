@@ -12,36 +12,25 @@ trap 'exit 130' INT TERM HUP
 export TMPDIR="$scratch"
 ulimit -c 0
 
-source "$here/../sources.sh"
 source "$here/../corpus.sh"
 prepare_corpus "$scratch/sst"
 export PYTHONPATH="$here/..:$scratch/sst"
 export SST_INPUT="$scratch/cases.bin"
-export SST_OUTPUT="$scratch/qemu.out"
+export SST_OUTPUT="$scratch/moira.out"
 comparison=${1:-}
 if [[ $comparison == --semantic || $comparison == --both ]]; then
     shift
     export SEMANTIC_AUDIT=1
-    export SST_CHANGES="$scratch/qemu.delta"
+    export SST_CHANGES="$scratch/moira.delta"
 fi
 (
     cd "$scratch"
     python3 -B "$here/prepare.py" sst/v1
-    python3 -B "$here/adapters.py"
 )
-bash "$here/build.sh" "$scratch" "$library"
-(
-    cd "$scratch/qemu"
-    ./configure --target-list=m68k-softmmu --without-default-devices \
-        --without-default-features --enable-tcg --python="${QEMU_PYTHON:-$(command -v python3)}" \
-        --disable-werror --disable-docs --disable-download --disable-tools \
-        --disable-plugins --disable-debug-info --disable-pie --extra-cflags=-O0 \
-        --extra-ldflags=-no-pie
-    cd build
-    make -j1 JOBS=1 qemu-system-m68k
-    timeout 240 ./qemu-system-m68k -M none -cpu m68000 -m 16M -display none \
-        -nodefaults -no-user-config -accel tcg,thread=single,tb-size=512
-)
+c++ -std=c++20 -DNDEBUG -DMOIRA_EMULATE_ADDRESS_ERROR=true \
+    -DMOIRA_ENABLE_DASM=false -I"$library/Moira" "$here/moira.cpp" \
+    "$library/libmoira.a" -o "$scratch/moira-probe"
+timeout 120 "$scratch/moira-probe"
 if [[ $comparison == --both ]]; then
     python3 -B "$here/compare_results.py" "$scratch" "$@"
 fi

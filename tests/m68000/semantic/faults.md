@@ -101,10 +101,9 @@ MAME DebugTool dialog and the pinned Moira library. The three original
 controls also passed in MAME. The [hardware readback](batch.md#hardware-readback)
 matched Moira in all 14 cases.
 
-Run from the workspace root with the [same local dependencies](debugtool.md).
+Run the Moira check from the workspace root:
 
 ```sh
-bash alphasmart-emu/tests/m68000/semantic/check-debugtool.sh
 bash alphasmart-emu/tests/m68000/semantic/check-faults.sh betawise/toolchain/build/moira/96ed6430789d67e9fbafbb1b
 ```
 
@@ -146,6 +145,5 @@ No physical device measurement of this probe has been recorded.
 FFFFFFFF indicates unexpected execution, an unrecognized stacked opcode
 or a bad return address. FFFFFFFE and FFFFFFFD have the meanings above.
 
-Run the Moira check under [Validation](#validation) and use
-`bash alphasmart-emu/tests/m68000/semantic/check-debugtool.sh calls`
-for MAME AS3000. Both check restoration of the address-error vector.
+The Moira check under [Validation](#validation) also verifies restoration
+of the address-error vector.

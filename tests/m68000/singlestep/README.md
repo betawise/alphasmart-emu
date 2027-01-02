@@ -1,5 +1,8 @@
 # MC68000 execution audit
 
+Only the [Moira audit](#reproduction) is current. The alternate-core results
+are historical.
+
 The [pinned v1 corpus](https://github.com/SingleStepTests/m68000/tree/64b253116a3de04aaac4346c43680960dc9b67e5)
 contains 317,500 cases in 127 files, covering 41,766 distinct first words.
 This runs every case. It samples operand values, extension words and CPU
@@ -106,31 +109,21 @@ runner probes the next fetch so QEMU can raise vector 3. If the fetch
 succeeds, the adapter stops before a second opcode can execute. The
 runner then dispatches any synchronous exception.
 Unicorn uses one instruction per translation
-block and stops at block exit or interrupt. [Adapters](adapters.py)
-instrument private sources. No instruction arithmetic is replaced.
+block and stops at block exit or interrupt. The archived adapters instrument
+private sources without replacing instruction arithmetic.
 This measures final byte values, excluding write order, equal-value
 writes, bus cycles, timing, final prefetch and subsequent halt behavior.
 
 ## Reproduction
 
-Use the [local checkout audit](../local.md) for QEMU and Unicorn development.
-The original archive-based results use a different Unicorn revision.
-
-Use a little-endian Linux host with the [same dependencies and Moira
-library](../cores.md). Run from the workspace root. The standalone
-driver needs no firmware or AI. For offline builds add sst.tgz from the
-pinned revision to CORE_ARCHIVES alongside the existing archives.
+To run the Moira board-independent CPU audit on Linux, set `library` to
+the pinned BetaWise Moira build containing `Moira/` and `libmoira.a`.
+From the workspace root run:
 
 ```sh
-bash alphasmart-emu/tests/m68000/singlestep/run.sh betawise/toolchain/build/moira/96ed6430789d67e9fbafbb1b
-python3 -B -m unittest discover -s alphasmart-emu/tests/m68000/singlestep
+bash alphasmart-emu/tests/m68000/singlestep/run.sh "$library" --both
 ```
 
-Append `--details` to the first command for zero-based case indices,
-expected/actual register and event values, and the lowest differing
-RAM address and byte. The default prints group and family counts.
-The driver reports incomplete public Unicorn cases separately and
-cleans up scratch builds and raw outputs on exit.
-
-Append `--semantic` before any `--details` option for the
-[independent reference and compatibility comparison](../semantic/cores.md).
+This runs all 317,500 cases and reports corpus and semantic comparisons.
+`--semantic` runs only the manual-based scorer; omit both flags for
+corpus comparison alone. Set `CORE_ARCHIVES` to reuse an offline `sst.tgz`.

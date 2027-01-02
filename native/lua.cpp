@@ -73,14 +73,10 @@ static int Load(lua_State* L) {
     } else {
         board.Load(media);
     }
-#ifdef ALPHA_UNICORN
-    cpu.Start();
-#else
     // Keep the original initialization sequence so GCC 12 also preserves
     // the layout of the default executable, including cold exception paths.
     cpu.setModel(moira::CPUModel::M68000);
     cpu.reset();
-#endif
     if(lua_isinteger(L,8)) transport.Open(board,lua_tointeger(L,8));
     return 0;
 }
@@ -201,23 +197,6 @@ static int Watch(lua_State* L) {
     lua_pushinteger(L, cpu.hit->mask);
     return 3;
 }
-
-#ifdef ALPHA_UNICORN
-// Execution observers live for the entire disposable Lua session.
-static int OnExecute(lua_State* L) {
-    auto pc = luaL_checkinteger(L, 1);
-    if(pc < 0 || pc >= 0x800000 || (pc & 1)) return luaL_error(L, "invalid execution address");
-    luaL_checktype(L, 2, LUA_TFUNCTION);
-    lua_pushvalue(L, 2);
-    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
-    cpu.OnExecute(pc, [ref] {
-        auto L = cpu.lua;
-        lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
-        if(lua_pcall(L, 0, 0, 0)) throw std::runtime_error(lua_tostring(L, -1));
-    });
-    return 0;
-}
-#endif
 
 static int Tap(lua_State* L) {
     bool write = lua_toboolean(L,1);
@@ -342,10 +321,6 @@ int main(int argc,char** argv) try {
     const luaL_Reg api[] = {{"pause",Pause},{"exit",Exit},{"reset",Reset},{"load",Load},{"storage",StorageData},{"printer",Printer},{"serial",Serial},{"register",Register},{"memory",Memory},
         {"pixel",Pixel},{"display",Display},{"tap",Tap},{"key",Key},{"stack",Stack},{"watch",Watch},{"run",Run},{nullptr,nullptr}};
     luaL_newlib(L,api);
-#ifdef ALPHA_UNICORN
-    lua_pushcfunction(L, OnExecute);
-    lua_setfield(L, -2, "on_execute");
-#endif
     lua_setglobal(L,"board");
     lua_newtable(L);
     for(int i=1;i<argc;++i) {

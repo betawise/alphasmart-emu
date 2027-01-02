@@ -166,20 +166,6 @@ def compare_core(path, reference, verbose=False):
     return {word for words in differences.values() for word in words}
 
 
-def report_shared_differences(mismatches):
-    if "qemu" not in mismatches:
-        return
-    qemu = mismatches["qemu"]
-    for name in ("unicorn", "unicorn-slot-zero"):
-        if name not in mismatches:
-            continue
-        other = mismatches[name]
-        print(f"QEMU and {name} disagree with the reference on {len(qemu & other)} common words")
-        for label, unique in (("qemu", qemu - other), (name, other - qemu)):
-            examples = " ".join(f"${word:04X}" for word in sorted(unique)[:8])
-            print(f"  {label} only ({len(unique)}), first words {examples}")
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("streams", type=Path, nargs="+")
@@ -190,5 +176,4 @@ if __name__ == "__main__":
     mismatches = {}
     for path in args.streams:
         mismatches[path.stem] = compare_core(path, reference, args.verbose)
-    report_shared_differences(mismatches)
     raise SystemExit(args.strict and any(mismatches.values()))

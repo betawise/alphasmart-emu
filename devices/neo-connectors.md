@@ -115,8 +115,7 @@ until measured. Do not apply independent bias voltages to the glass.
 
 The [ST7565R datasheet](https://focuslcds.com/wp-content/uploads/Drivers/ST7565R.pdf)
 describes the compatible 8080 interface and master/slave operation.
-The exact controller die and bus mode are unverified. See the
-[emulator limitations](st7565/PR-description.md).
+The exact controller die and bus mode are unverified.
 
 With all sources disconnected, including USB and backup power after
 backup, check return against multiple VSS points and trace through

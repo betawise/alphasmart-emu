@@ -13,8 +13,9 @@ optional comparison tools are outside the timer. Host load can vary.
 | All models with section GC | 150.35 | 149.92 | 5,771,192 | 4,938,648 | 1,107,009 |
 | 68000 only | 62.55 | 62.42 | 2,370,568 | 2,026,464 | 531,227 |
 
-The first two rows used the original build at `7d7c4e8`. To reproduce
-from the native directory, use a fresh build directory per row and the
+The first two rows used a build from source equivalent to
+[`63d8d5a`](https://github.com/betawise/alphasmart-emu/tree/63d8d5afcf119a777a26a4ec84e5b539a523e251).
+To reproduce from the native directory, use a fresh build directory per row and the
 [pinned core](../README.md). Use OFF for either all-model run. For GC
 append `-ffunction-sections -fdata-sections` to the C++ flags and pass
 `-DCMAKE_EXE_LINKER_FLAGS=-Wl,--gc-sections` at configure time.
@@ -64,7 +65,7 @@ directory. Start in a separate empty disposable directory per model.
 Use absolute build paths and alternate builds on the same fixture.
 
 ```sh
-"$runner" "$model" "$roms" --mame-fixture
+"$runner" "$model" "$roms" --fixture
 /usr/bin/time -f '%e %U %S' "$build/acceptance" "$model" "$roms" --benchmark fixture/editor
 /usr/bin/time -f '%e %U %S' "$build/cpu-moira" --loop
 ```
@@ -81,37 +82,12 @@ optional Musashi reference still charges six for that ADD.L.
 
 Configure with `-DMOIRA_EXPERIMENTS=ON` and supply the [pinned Musashi
 source](../README.md#experimental-musashi-comparison) for the second
-vector runner. Build the resulting targets. For the isolated Python
-comparison install `unicorn==2.1.4` in a disposable environment and set
-`cross` to the absolute m68k-elf- tool prefix. Omit `--cross` to skip
-the software float loop.
+vector runner. Build the resulting targets.
 
 ```sh
-python3 benchmarks/unicorn-bench.py "$build/flat-moira" --cross "$cross" --trials 10
 "$build/steps-moira" "$vectors"/v1/*.json.bin > "$build/moira.csv"
 "$build/steps-musashi" "$vectors"/v1/*.json.bin > "$build/musashi.csv"
 ```
-
-### Flat memory
-
-See the [BetaWise runtime and memory follow-up](unicorn.md) for actual
-soft-float tests, translation settings and board traffic.
-
-[The runner](unicorn-bench.py) times execution from entry to exit,
-including first translation in a fresh Unicorn instance. It excludes
-process startup, image setup and comparison. Both engines must reach
-the exit with the expected D0, D1 and output buffer. No board devices,
-interrupt scheduler or host callbacks for memory-mapped I/O are present.
-
-| Workload | Moira median ms | Unicorn median ms |
-| --- | ---: | ---: |
-| Two million rotate/add iterations | 86.78 | 3.90 |
-| Transform and copy 1 MiB | 72.92 | 112.84 |
-| 32,768 software float additions using libgcc | 61.30 | 21.38 |
-
-Ten alternating trials per engine. Unicorn is worth considering for
-isolated arithmetic tests. The memory result and lack of board timing
-in this experiment limit what we can infer about firmware performance.
 
 ### Single instructions
 
@@ -146,21 +122,11 @@ DIVS (755), DIVU (754), CHK (658), MULS (628), MULU (623) and BTST
 Both cores disagreed with every address-error clock total. Investigate
 exception timing separately before relying on either as a timing oracle.
 
-### Unicorn single steps
+### Historical Unicorn single steps
 
-Configure the [Unicorn build](unicorn.md#as3000-board-prototype) with
-`-DMOIRA_EXPERIMENTS=ON`. Use the same pinned binary corpus as above.
-
-```sh
-cmake --build "$build" -j1 --target steps-moira steps-unicorn
-"$build/steps-moira" "$vectors"/v1/*.json.bin > moira.csv
-"$build/steps-unicorn" "$vectors"/v1/*.json.bin > unicorn.csv
-```
-
-[The adapter](flat-unicorn.h) selects the 68000 model and wraps the
-external bus at 24 bits. Unicorn 2.1.4 crashed inside translation with
-a one-instruction budget on sparse inputs, even in the NOP file. The
-runner now supplies possible sequential exit addresses and stops on
+The retired Unicorn adapter used a 24-bit external bus. Unicorn 2.1.4
+crashed inside translation with a one-instruction budget on sparse
+inputs, even in the NOP file. The runner supplied possible sequential exit addresses and stopped on
 branch entry. It derives DBcc and RTS targets from the input to avoid
 translating unrelated destination bytes. It samples SR through a guest
 MOVE after saving the other registers. The runner uses no expected
@@ -197,8 +163,7 @@ corpus and Unicorn leaves A7 at `$2004`. Both agree on the control
 The local MAME binary has no result column. Its DragonBall devices
 derive from the same microcoded CPU family used to create the corpus.
 A rerun on that build could detect version drift. Independent hardware
-evidence would be needed to settle disagreements. Keep Moira as the
-primary acceptance CPU and run Unicorn selectively for comparisons.
+evidence would be needed to settle disagreements.
 
 ### Which differences matter to applets?
 
@@ -207,10 +172,8 @@ checks with disposable sessions. The optional audit target compiles
 Moira with counters that are absent from regular builds.
 
 ```sh
-cmake --build "$build" -j1 --target acceptance-audit steps-moira steps-unicorn
-for core in moira unicorn; do
-    "$build/steps-$core" --brief-index "$vectors"/v1/*.json.bin > "$build/$core-brief.csv"
-done
+cmake --build "$build" -j1 --target acceptance-audit steps-moira
+"$build/steps-moira" --brief-index "$vectors"/v1/*.json.bin > "$build/moira-brief.csv"
 "$build/acceptance-audit" neo "$neo"
 "$build/acceptance-audit" as3000 "$as3000"
 python3 -B benchmarks/scan-applets.py "$applets"

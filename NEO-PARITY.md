@@ -1,6 +1,8 @@
 # Original Neo coverage and parity limits
 
-The initial audit used emulator revision `03e1cfb` and MAME baseline
+The initial audit used emulator source equivalent to
+[`2bfc4fc`](https://github.com/betawise/alphasmart-emu/tree/2bfc4fcde37123bb5e9e7fd2c0ae498524080f5f)
+and MAME baseline
 `f66d2c0a54595f80c76873e74022635009a7e64e`. The implementation now exposes
 all three models. The results below are targeted emulator qualification,
 not complete MAME parity or physical hardware testing.
@@ -103,8 +105,9 @@ The three-model implementation is exercised by
 - All three pass neotools document read/write and exact readback after cold
   reopen, plus real firmware Manager Calculator installation over the local
   emulated USB bridge.
-- The [MAME restart check](native/check-restart.py) reopens disposable
-  Moira-installed Calculator sessions on all three models and verifies
+- The [archived](HISTORICAL-BACKENDS.md) MAME restart check
+  (`native/check-restart.py`) reopened disposable Moira-installed Calculator
+  sessions on all three models and verified
   `123-45 = 78` in each guest.
 - Shared fixtures pass Neo and Neo2 UART/IrDA loopback, ISP1161 updater
   staging, and 3000 D11 GPIO and reset interrupts on MAME and Moira.
@@ -146,7 +149,8 @@ The six observed handoff/ceiling pairs were, in that order:
 `401486/600000`, `40143e/600000`.
 
 BetaWise `b4900da` passed the full private-ROM `make -j2 JOBS=2 check-with-rom`
-gate with the Moira runner built from the implementation at `ace27c5`.
+gate with the Moira runner built from source equivalent to
+[`8311834`](https://github.com/betawise/alphasmart-emu/tree/8311834678a40b1b7197b360c3c4dd2485e59994).
 The run used the pinned BetaWise Moira core and disposable writable scratch
 for FlashCards and the other fixtures. The full integration gate (`check-all`),
 complete earlier-system matrix, physical-device tests, and a three-model

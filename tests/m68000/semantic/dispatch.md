@@ -100,8 +100,8 @@ The default build retains the original hardware probe.
 ## Exhaustive decimal comparison
 
 Run the [decimal sweep](check-bcd.sh) from the workspace root. Pass a
-patched Linux-user QEMU executable and the Moira build used by the
-[core audit](../local.md). The cross assembler, linker, objcopy, C++20
+patched Linux-user QEMU executable and the pinned BetaWise Moira build.
+The cross assembler, linker, objcopy, C++20
 compiler, Python and GNU timeout are required.
 
 ```sh
@@ -160,6 +160,5 @@ From the workspace root run these checks with the [probe dependencies](debugtool
 
 ```sh
 python3 -B alphasmart-emu/tests/m68000/semantic/check_dispatch.py
-bash alphasmart-emu/tests/m68000/semantic/check-debugtool.sh batch sum dispatch decimal
 bash alphasmart-emu/tests/m68000/semantic/check-faults.sh betawise/toolchain/build/moira/96ed6430789d67e9fbafbb1b
 ```

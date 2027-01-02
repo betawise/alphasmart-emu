@@ -4,7 +4,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import mock_open, patch
 
-from compare import expand_opcode_mask, expected_dispatch, read_mame_decoder
 from cores import Observation, discrepancy, instruction_bytes, read_observations
 from manual import build_reference
 
@@ -13,10 +12,6 @@ class AuditTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.forms = build_reference()
-
-    def test_masks_wrap_at_sixteen_bits(self):
-        self.assertEqual(list(expand_opcode_mask(0x4E71, 0xFFFF)), [0x4E71])
-        self.assertEqual(list(expand_opcode_mask(0x4800, 0xFFF6)), [0x4800, 0x4801, 0x4808, 0x4809])
 
     def test_later_cpu_and_reserved_words(self):
         for word in (
@@ -95,12 +90,3 @@ class AuditTests(unittest.TestCase):
             with patch.object(Path, "open", mock_open(read_data=data)):
                 with self.assertRaises(ValueError):
                     list(read_observations(Path("test.out")))
-
-    def test_workspace_mame_dispatch(self):
-        directory = Path(__file__).resolve().parents[3] / "mame/src/devices/cpu/m68000"
-        if not directory.is_dir():
-            self.skipTest("Local MAME sources unavailable")
-        decoder = read_mame_decoder(directory)
-        for word in range(65536):
-            dispatch, _ = expected_dispatch(word, self.forms.get(word))
-            self.assertEqual(decoder.get(word, ("illegal", "-", "-")), dispatch, hex(word))

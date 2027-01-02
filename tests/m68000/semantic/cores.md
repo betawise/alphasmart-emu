@@ -1,17 +1,7 @@
 # MC68000 execution by reference
 
-Use the [local checkout audit](../local.md) for QEMU and Unicorn development.
-The original archive-based results below use a different Unicorn revision.
-
-Run from the workspace root with the [pinned four-core dependencies](../singlestep/README.md)
-and Python 3.10 or later. The comparison has no firmware dependency.
-
-```sh
-bash alphasmart-emu/tests/m68000/singlestep/run.sh betawise/toolchain/build/moira/96ed6430789d67e9fbafbb1b --semantic
-```
-
-Use `--details` after `--semantic` for zero-based cases. The
-[scorer](compare_cores.py) executes the [manual reference](README.md)
+These results are historical. Use the [current audit](../singlestep/README.md)
+for Moira reproduction. The original scorer executed the [manual reference](README.md)
 once per initial state and compares all five probe runs. The extra run
 checks the actual 68000 slot of the pinned Unicorn version, since the
 [public CPU selection](../cores.md) initializes a 68020. The probes
@@ -46,7 +36,7 @@ It supplies no expected value to the instruction evaluator.
 The rerun disables indirect translation-block chaining in the disposable
 Unicorn build. Merely limiting each block to one instruction can let an
 indirect jump continue into an already cached target before the host
-loop stops. The [adapter](../singlestep/adapters.py) exits at the jump
+loop stops. The Unicorn adapter exited at the jump
 with the updated guest PC. This does not replace guest arithmetic.
 
 The optional [DebugTool experiment](debugtool.md) tests the disputed

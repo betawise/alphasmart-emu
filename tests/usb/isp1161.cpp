@@ -3,26 +3,15 @@
 // Exercise the Neo device port without a firmware image.
 #undef NDEBUG
 #include <cassert>
-#ifdef ALPHA_ISP1161
 #include "neo_usb.h"
-#else
-#include "neo_isp1161.h"
-#endif
 
 int main() {
     using neo_usb::handshake;
-#ifdef ALPHA_ISP1161
     standalone::NeoUsb chip;
     chip.legacy.emplace();
     auto irq = [&] { return chip.legacy->Interrupt(); };
     auto connected = [&] { return chip.legacy->Connected(); };
     auto tick = [&] { chip.legacy->Tick(); };
-#else
-    neo::isp1161 chip;
-    auto irq = [&] { return chip.irq(); };
-    auto connected = [&] { return chip.connected(); };
-    auto tick = [&] { chip.tick_1ms(); };
-#endif
     auto command = [&](unsigned cmd) { chip.write(6, cmd); };
     auto write = [&](unsigned cmd, unsigned data) {
         command(cmd);

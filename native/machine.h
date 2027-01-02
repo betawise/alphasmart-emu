@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <algorithm>
-#ifdef ALPHA_UNICORN
-#include <memory>
-#endif
 #include <span>
 #include <cstdint>
-#if !defined(ALPHA_MUSASHI) && !defined(ALPHA_UNICORN)
+#if !defined(ALPHA_MUSASHI)
 #include "Moira.h"
 #endif
 #ifdef ALPHA_EXPOSURE
@@ -276,17 +273,7 @@ struct Board {
 
 // Select the CPU at build time. Keep the board and bus in the machine
 // itself so that the hot Moira callbacks retain their original layout.
-#if defined(ALPHA_UNICORN)
-struct Machine {
-    struct Engine;
-    Machine();
-    ~Machine();
-    Machine(const Machine&) = delete;
-    Machine& operator=(const Machine&) = delete;
-    void Start();
-    void RunUntil(uint64_t end);
-    bool isStopped();
-#elif defined(ALPHA_MUSASHI)
+#if defined(ALPHA_MUSASHI)
 struct Machine {
     Machine();
     ~Machine();
@@ -312,16 +299,9 @@ struct Machine : Moira {
 #endif
     // Const bus callbacks can still advance a device's read latch.
     mutable Board board;
-#ifdef ALPHA_UNICORN
-private:
-    friend struct Instrumented;
-    std::unique_ptr<Engine> engine;
-public:
-#else
     void RunUntil(uint64_t end) {
         while(board.ticks < end) Step();
     }
-#endif
 
     // Both buses are big endian. Only the Neo has word-wide NOR and
     // ISP1763 register ports. Never split a FIFO operation into two reads.
@@ -409,7 +389,7 @@ public:
         }
     }
 
-#if !defined(ALPHA_MUSASHI) && !defined(ALPHA_UNICORN)
+#if !defined(ALPHA_MUSASHI)
     void CheckBusTimeout(u32 address) const {
         if(!board.classic || address - 0x30000000u >= 0x10000 ||
            !(board.ez.systemControl & As3000::BusTimeoutEnable)) return;
@@ -449,7 +429,6 @@ public:
 
 #endif
 
-#ifndef ALPHA_UNICORN
     void Step() {
         if(board.vz.watchdog_trip()) {
             board.ResetAfterWatchdog();
@@ -484,7 +463,6 @@ public:
         board.Advance(cycles);
 #endif
     }
-#endif
 };
 
 } // namespace standalone

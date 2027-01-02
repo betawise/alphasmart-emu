@@ -2,15 +2,18 @@
 """Check AS3000 CPU GPIO and D11 I2C through the packet socket, without ROM patches."""
 import argparse
 import asyncio
-import importlib.util
 import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'native'))
+from usbip_protocol import Chip
 
-async def exercise(out, process, port, bridge):
+
+async def exercise(out, process, port):
     async def wait(name):
         while not (out/name).exists():
             if process.poll() is not None or (out/'failed').exists():
@@ -19,7 +22,7 @@ async def exercise(out, process, port, bridge):
     async with asyncio.timeout(60):
         await wait('ready')
         reader, writer = await asyncio.open_connection('127.0.0.1', port)
-        chip = bridge.Chip(reader, writer)
+        chip = Chip(reader, writer)
         try:
             await chip.request(7)  # power only: no fabricated reset interrupt
             (out/'configure').touch()
@@ -39,21 +42,14 @@ async def exercise(out, process, port, bridge):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--mame', type=Path, required=True)
-    ap.add_argument('--moira', type=Path)
+    ap.add_argument('--moira', type=Path, required=True)
     ap.add_argument('--rompath', type=Path, required=True)
     args = ap.parse_args()
-    root = Path(os.environ['MAME_SOURCE_ROOT']).resolve()
-    spec = importlib.util.spec_from_file_location('bridge', root/'scripts/alphasmart/usbip.py')
-    bridge = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(bridge)
-    for runner in (args.mame, args.moira):
-        if runner is not None:
-            run(runner, args.rompath, bridge)
+    run(args.moira, args.rompath)
     return 0
 
 
-def run(runner, rompath, bridge):
+def run(runner, rompath):
     with socket.socket() as reserve:
         reserve.bind(('127.0.0.1', 0))
         port = reserve.getsockname()[1]
@@ -70,7 +66,7 @@ def run(runner, rompath, bridge):
             process = subprocess.Popen(command, cwd=out, stdout=log, stderr=subprocess.STDOUT,
                                        env={**os.environ, 'SDL_VIDEODRIVER': 'dummy'})
             try:
-                asyncio.run(exercise(out, process, port, bridge))
+                asyncio.run(exercise(out, process, port))
                 process.wait(timeout=5)
                 assert process.returncode == 0
             except BaseException:

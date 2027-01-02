@@ -76,11 +76,7 @@ void Compare(Flat& cpu, const std::filesystem::path& path, bool brief) {
     // Keep those vectors and address errors separate from ordinary steps.
     struct Counts {
         unsigned total = 0, state = 0;
-#ifdef ALPHA_UNICORN
-        unsigned events = 0, statusOnly = 0;
-#else
         unsigned timing = 0, either = 0;
-#endif
     } groups[2][2];
     State before, after;
     for(unsigned i = 0; i < total; ++i) {
@@ -121,19 +117,9 @@ void Compare(Flat& cpu, const std::filesystem::path& path, bool brief) {
         bool trace = before.regs[17] & 0x8000;
         auto& counts = groups[trace][fault];
         ++counts.total;
-#ifdef ALPHA_UNICORN
-        if(cpu.event) {
-            ++counts.events;
-        } else if(mismatch) {
-            ++counts.state;
-            regs[17] = after.regs[17];
-            if(!ramDiff && regs == after.regs) ++counts.statusOnly;
-        }
-#else
         counts.state += mismatch;
         counts.timing += actual != cycles;
         counts.either += mismatch || actual != cycles;
-#endif
     }
     if(input.file.peek() != EOF) throw std::runtime_error("trailing input");
     for(unsigned trace : {0, 1}) {
@@ -141,11 +127,7 @@ void Compare(Flat& cpu, const std::filesystem::path& path, bool brief) {
             auto& counts = groups[trace][fault];
             std::cout << path.filename().string() << ',' << trace << ',' << fault << ','
                       << counts.total << ',' << counts.state << ','
-#ifdef ALPHA_UNICORN
-                      << counts.events << ',' << counts.statusOnly << '\n';
-#else
                       << counts.timing << ',' << counts.either << '\n';
-#endif
         }
     }
 }
@@ -156,11 +138,7 @@ int main(int argc, char** argv) try {
     int first = brief ? 2 : 1;
     if(argc <= first) throw std::runtime_error("supply v1/*.json.bin files");
     Flat cpu;
-#ifdef ALPHA_UNICORN
-    std::cout << "file,trace,address_error,total,state_diff,events,status_only\n";
-#else
     std::cout << "file,trace,address_error,total,state_diff,cycle_diff,either_diff\n";
-#endif
     for(int i = first; i < argc; ++i) Compare(cpu, argv[i], brief);
     return 0;
 } catch(const std::exception& error) {

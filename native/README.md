@@ -14,9 +14,9 @@ directory with the pinned Moira sources described below, run
 ```sh
 sudo apt install build-essential cmake libboost-dev libwxgtk3.2-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
-cmake --build build -j2
+cmake --build build -j1
 build/alphasmart --model Neo2 --firmware "../../Ghidra/Alphasmart Neo/SmartApplets"
-build/alphasmart --model 3000 --firmware ../../mame/roms/asma3k
+build/alphasmart --model 3000 --firmware /private/as3000
 ```
 
 Without arguments, choose a firmware folder from **File**. Each model
@@ -119,7 +119,7 @@ build/alphasmart --model Neo2 --firmware "../../Ghidra/Alphasmart Neo/SmartApple
 For AS3000, launch the desktop first, then start the bridge.
 
 ```sh
-build/alphasmart --model 3000 --firmware ../../mame/roms/asma3k --session "$session" --usb 13240
+build/alphasmart --model 3000 --firmware /private/as3000 --session "$session" --usb 13240
 python3 -B usbip_bridge.py 3000
 ```
 
@@ -177,9 +177,7 @@ unpropagated USB interrupt forces a normal poll interval. The
 [idle test](idle-test.cpp) compares wake-up time, timer phases, USB frame
 and flash state against repeated execution of the original STOP loop.
 
-The core and desktop build without MAME. The paths under `mame/roms`
-are examples of private input locations. The comparison tests run MAME
-as a separate process. There is no MAME header override.
+Firmware paths point to private inputs supplied by the user.
 
 - [DragonBall](board/dragonball.h) models the clock dividers, timer and
   interrupt registers, calendar, periodic events and watchdog used by
@@ -220,13 +218,11 @@ fork. The new models were written with the previous implementations,
 and [DANA-emu](https://github.com/SamDelorean/DANA-emu/tree/9660f03ee190f0982a83c4b6af19eacca2209c38)
 as behavioral references. Those headers are no longer bundled or built.
 The existing D11, LCD and USB/IP components come from our own work on
-the AlphaSmart fork. Historical MAME patches live [outside the standalone
-source tree](../patches/benchmarks).
+that fork. See the [historical baseline](../HISTORICAL-BACKENDS.md).
 
 ## Validation
 
-`acceptance`, `check-web.cjs`, `check-usb.py`, `check-restart.py`,
-`benchmark.py` and `usbip_bridge.py` accept the public IDs `Neo`, `Neo2`
+`acceptance`, `check-web.cjs`, `check-usb.py`, `benchmark.py` and `usbip_bridge.py` accept the public IDs `Neo`, `Neo2`
 and `3000`. Historical lowercase `neo` retains its Neo2 meaning.
 To exercise all three hardware profiles plus both mixed SmallROM boots:
 
@@ -261,25 +257,15 @@ device, kernel USB/IP import, root privileges or saved session is needed.
 ```sh
 (cd build && ctest --output-on-failure)
 neo="../../Ghidra/Alphasmart Neo/SmartApplets"
-classic=../../mame/roms/asma3k
+classic=/private/as3000
 build/acceptance Neo2 "$neo"
 build/acceptance 3000 "$classic"
-python3 -B check.py build/neo --mame ../../mame/mame
-python3 -B check-restart.py build/acceptance Neo2 "$neo" ../../mame/mame
-python3 -B check-restart.py build/acceptance 3000 "$classic" ../../mame/mame
+python3 -B check.py build/neo --firmware "$neo"
 python3 -B check-usb.py build/acceptance Neo2 "$neo"
 python3 -B check-usb.py build/acceptance 3000 "$classic"
 python3 -B check-usb.py build/acceptance Neo2 "$neo" --calculator
 python3 -B check-usb.py build/acceptance 3000 "$classic" --calculator
 ```
-
-[The restart comparison](check-restart.py) creates a disposable AlphaWord
-document, installs Calculator through the guest USB controller and boots
-the resulting session in each emulator. [The MAME replay](restart.lua)
-uses physical matrix contacts and checks the Calculator tape in SRAM,
-plus the AS3000 result row in DDRAM. Both models passed with the
-local optimized AlphaSmart MAME build based on `afe1db66d7d`.
-AlphaSmart Emulator also checks the result glyphs on both displays. The test needs the model-specific `calculator.os3kapp`.
 
 [The integration runner](acceptance.cpp) boots both pinned images with
 fresh RAM, verifies typed glyphs and document bytes, rejects a damaged
@@ -340,18 +326,6 @@ AS3000 Calculator 3.01 (24,120 bytes). Both passed after the board rewrite,
 including CLI verification after restarting the desktop and reconnecting
 from a fresh Linux guest. Removal, upgrades, full flash and OS replacement
 were outside this test.
-
-### Experimental Unicorn comparison
-
-The [Unicorn board prototype](benchmarks/unicorn.md#as3000-board-prototype)
-remains an optional experiment, excluded from default builds. Set
-`UNICORN_ROOT` to a Unicorn 2.1.4 package to enable its targets. CMake's
-`ALPHA_LUA=ON` option builds the Lua test-runner frontend; the CPU backend is
-selected separately. Build `alpha-lua-unicorn`, then either set
-`ALPHA_RUNNER=/absolute/path/to/alpha-lua-unicorn` for the BetaWise launcher
-or use its `EMU=unicorn` target. Moira remains the default. See the
-[instruction exposure study](benchmarks/cpu-comparison.md#which-differences-matter-to-applets)
-and [loopback tests](benchmarks/unicorn.md#shared-usb-transport).
 
 ### Experimental Musashi comparison
 
@@ -424,35 +398,28 @@ on differences outside them. A separate instruction trace measured
 The second instruction is `ADD.L D1,D0`. Both computed the same checksum.
 This comparison does not establish hardware timing accuracy.
 
-The Moira acceptance executable matched the one built from 4cf7996
+The Moira acceptance executable matched the build from source equivalent
+to [`df6e8ff`](https://github.com/betawise/alphasmart-emu/tree/df6e8ffcbff3c15b88adb87252d8f6e645a3b120)
 byte for byte with the same toolchain, flags and build directory.
 Host load varied, so small timing differences between identical binaries
 should be treated as noise.
 
-### Headless speed comparison
-
-See the [timings and experimental patches](benchmarks/README.md) for the
-STOP, interrupt and LCD comparisons.
+### Headless speed measurement
 
 [benchmark.py](benchmark.py) needs GNU time and a disposable session
 saved in AlphaWord containing only `ab` in File 1, with the cursor at
-the end. It uses the sibling MAME executable by default. For a different
-build pass `--mame PATH`. Point `TMPDIR` at disk-backed scratch.
+the end. Point `TMPDIR` at disk-backed scratch.
 
 ```sh
 python3 -B benchmark.py Neo2 "$neo" "$neo_session"
 python3 -B benchmark.py 3000 "$classic" "$classic_session"
 ```
 
-Both runners boot identical RAM and flash copies and press C 30 times,
-starting at guest second 8. They check the document in RAM before every
-keypress and after the last one. [MAME's script](benchmark.lua) uses its
-emulated clock and keyboard matrix. The native runner uses the core's
-32,768 Hz clock. Each result is the median of three 30-second guest runs
-divided by whole-process wall time, including startup. CPU seconds are
-the sum of user and system time. Peak RSS includes
-shared mappings. This measures unthrottled headless execution without
-USB or GUI drawing. The desktop targets real time or 4× fast forward.
+The runner boots a copy of RAM and flash, presses C 30 times starting at
+guest second 8, and checks the complete document. The result is the median
+of three 30-second guest runs divided by whole-process wall time, including
+startup. CPU seconds are the sum of user and system time. Peak RSS includes
+shared mappings. This measures unthrottled execution without USB or GUI drawing.
 
 Neo System 3.15 rebuilds its directory on the first boot after a Manager
 installation. This adds about three guest seconds of active polling.
@@ -472,7 +439,7 @@ File 1 text and removes them on exit.
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     trap 'exit 1' HUP INT TERM
-    (cd "$work" && "$here/build/acceptance" Neo2 "$roms" --mame-fixture)
+    (cd "$work" && "$here/build/acceptance" Neo2 "$roms" --fixture)
     for state in original session editor; do
         echo "$state"
         python3 -B benchmark.py Neo2 "$roms" "$work/fixture/$state"
@@ -481,7 +448,7 @@ File 1 text and removes them on exit.
 ```
 
 `original` is the editor before installation. `session` is the first
-restart, also used by [the MAME replay](check-restart.py). `editor`
+restart, immediately after installation. `editor`
 is saved after the firmware returns to AlphaWord with Calculator installed.
 
 ### Manager document transfer
@@ -544,8 +511,7 @@ It also checks timer read stability, repeated compares, masking, wrap, USB byte 
 It verifies the SHA-256 of each private input under the workspace's
 `Ghidra/Alphasmart Neo/SmartApplets` directory, overridable with `--firmware`.
 The three inputs are `smallos3kneorom.os3kos`, `os3kneorom.os3kos` and
-`alphawordplus.os3kapp`. Never check them in. The optional MAME run uses
-[parity.lua](parity.lua) with isolated flash, SRAM and configuration.
+`alphawordplus.os3kapp`. Never check them in.
 
 To run the native executable alone, give it the firmware directory, 1–43
 lowercase ASCII letters or spaces, and a new path for the raw LCD record.
@@ -609,9 +575,9 @@ immediately outside the monitored aperture.
 ## Optional Lua test runner
 
 Build the headless [runner](lua.cpp) with `-DALPHA_LUA=ON` and the
-`alpha-lua` target. It uses Boost and Lua 5.4. Set `LUA_SOURCE` to a Lua
-5.4 source directory containing `lua.h` to compile the interpreter locally
-instead of using a system development package. `-DALPHA_DESKTOP=OFF`
+`alpha-lua` target. It uses Boost and Lua 5.4. CMake uses system development
+files when available and otherwise downloads pinned Lua 5.4.8. To use local
+Lua sources, set `LUA_SOURCE` to the directory containing `lua.h`. `-DALPHA_DESKTOP=OFF`
 removes the wxWidgets requirement. Lua is never linked into the desktop.
 
 `alpha-lua script.lua [args...]` runs trusted local scripts with standard

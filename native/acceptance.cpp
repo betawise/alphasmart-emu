@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Private-ROM integration checks. Only --mame-fixture exports disposable sessions.
+// Private-ROM integration checks. Only --fixture exports disposable sessions.
 #include "files.h"
 #include "emulator.h"
 #include <algorithm>
@@ -222,7 +222,7 @@ void CheckCalculator(Model model, const std::filesystem::path& folder,
     std::cout << "Calculator package, launch and 123-45 = 78 passed after restart\n";
 }
 
-// Match benchmark.lua. Start the same saved AlphaWord editor and press
+// Start the saved AlphaWord editor and press
 // C twice per second for 15 seconds. Include boot and idle time in the run.
 void Benchmark(Model model, const std::filesystem::path& folder,
                const std::filesystem::path& session) {
@@ -509,7 +509,7 @@ int main(int argc, char** argv) try {
     bool benchmark = argc == 5 && std::string_view(argv[3]) == "--benchmark";
     Require(argc==3 || argc==4 || install || reopen || calculator || benchmark,
             "usage: acceptance Neo|Neo2|3000 DIR [--earlier-boot | --earlier-manager | --flash-boundary | --printer | "
-            "--boot-frames | --mame-fixture | PORT [--reopen|--install-calculator] | "
+            "--boot-frames | --fixture | PORT [--reopen|--install-calculator] | "
             "--calculator SESSION | --benchmark SESSION]");
     auto device = ParseModel(argv[1]);
     if(argc == 4 && std::string_view(argv[3]) == "--earlier-boot") {
@@ -532,7 +532,8 @@ int main(int argc, char** argv) try {
         Exercise(device, argv[2], 0, false, false, false, true);
         return 0;
     }
-    if(argc == 4 && std::string_view(argv[3]) == "--mame-fixture") {
+    if(argc == 4 && (std::string_view(argv[3]) == "--fixture" ||
+                     std::string_view(argv[3]) == "--mame-fixture")) {
         Exercise(device, argv[2], 0, false, false, true);
         return 0;
     }

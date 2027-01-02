@@ -54,12 +54,6 @@ class CoreResultsTests(unittest.TestCase):
         scores = self.score(delta={low: self.cpu.memory[low] ^ 7})
         self.assertEqual(scores["other exception"]["different"], 0)
 
-    def test_host_exception_has_no_synthetic_frame(self):
-        self.fixture(0x4E40)
-        scores = self.score(name="unicorn", ssp=0x8000)
-        self.assertEqual(scores["other exception"]["event only"], 1)
-        self.assertEqual(scores["other exception"]["different"], 0)
-
     def test_invalid_digit_does_not_hide_upper_bits(self):
         self.fixture(0xC101, d0=0xFA, d1=1)
         scores = self.score(d0=self.final["d0"] ^ 0x101)

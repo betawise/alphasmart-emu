@@ -32,9 +32,7 @@ inline void WriteWord(Long address, Word value) {
 // D0-D7, A0-A6, user and supervisor SP, SR and next prefetch address.
 using Registers = std::array<Long, 19>;
 
-#ifdef ALPHA_UNICORN
-#include "flat-unicorn.h"
-#elif defined(ALPHA_MUSASHI)
+#if defined(ALPHA_MUSASHI)
 #include "m68k.h"
 extern "C" {
 unsigned m68k_read_memory_8(unsigned address) { return memory[address & Mask]; }

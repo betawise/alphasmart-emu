@@ -79,7 +79,7 @@ the restored and newly armed deadlines can have the same value. The installer
 invalidates that field only in its disposable trial, then waits for a fresh
 firmware write. Failed and duplicate installs leave the live session unchanged.
 
-## Browser comparison
+## Historical browser comparison
 
 Both builds used Emscripten 6.0.13 and `-O2`. MAME was built from
 `f66d2c0a54595f80c76873e74022635009a7e64e` with the browser patch;
@@ -122,9 +122,7 @@ They exclude common firmware, applets and frontend assets. WASM is about
 
 ## Reproduce
 
-Build the normal site with `build-web.sh`, and the comparison assets with
-`build-web-mame.sh`, using one local build job. The latter publishes into
-`native/build/mame-comparison-site/`, not the normal site.
+Build the site with `build-web.sh`, using one local build job.
 
 Run the ordinary checks and optional saved-session startup installation:
 
@@ -141,23 +139,21 @@ AlphaWord-only flash; it is optional. These WASM checks run in Node.
 Both firmware directories must include Calculator for native acceptance.
 The early SmallROM is a separate private input, not selected from the model ID.
 
-For each model, run `acceptance MODEL FIRMWARE --mame-fixture` in a new,
+For each model, run `acceptance MODEL FIRMWARE --fixture` in a new,
 private disposable working directory. It creates `fixture/editor`, an ASM1
 session containing `ab` and a registered Calculator. Do not serve this file
 or any firmware directory.
 
 Copy `tests/web/benchmark.html` into a uniquely named temporary directory
-under `site/`, as `index.html`. Put the comparison MAME JavaScript and WASM
-beside it in `mame/`. Serve `site/` on a separate port and first use its normal
-launcher to cache each model's ROMs. In the benchmark select the model,
-backend and private `fixture/editor` through the file input, confirm the
+under `site/`, as `index.html`. Serve `site/` on a separate port and first use its normal
+launcher to cache each model's ROMs. In the benchmark select the model
+and private `fixture/editor` through the file input, confirm the
 disposable-origin warning, and run. Alternatively select raw files named
 `ram` and `flash`; AS3000 RAM must already be in MAME native-word order.
 
-The harness writes MAME checkpoints under the old browser's legacy keys
-and removes only the disposable origin's Moira key, allowing a subsequent
-normal-launcher migration test. Current MAME's AS3000 device file is named
-`flash_micron`; the old browser's stored field is `flash`.
+The harness writes the Moira checkpoint in the old browser's storage format
+and removes the selected model’s canonical key on the disposable origin. The
+normal launcher can then exercise legacy session migration.
 
 Remove the temporary public harness, private fixtures and test-origin browser
 storage afterward. Keep the ordinary site assets for local testing.
