@@ -137,13 +137,13 @@ async function main() {
         // Compare two identical cold starts: Neo reloads its vector table
         // from flash before either start attempts applet installation.
         wasm.FS.unlink("/applets");
-        check(wasm._alpha_start(+classic, 1, 0));
+        check(wasm._alpha_start(modelNumber, 1, 0));
         check(wasm._alpha_checkpoint());
         const withoutDuplicate = wasm.FS.readFile("/ram");
         wasm.FS.writeFile("/ram", beforeDuplicate);
         wasm.FS.writeFile("/flash", afterRestart);
         wasm.FS.writeFile("/applets", source);
-        check(wasm._alpha_start(+classic, 1, 0));
+        check(wasm._alpha_start(modelNumber, 1, 0));
         check(wasm._alpha_checkpoint());
         assert.deepEqual(wasm.FS.readFile("/flash"), afterRestart,
             "duplicate startup applet changed flash");
