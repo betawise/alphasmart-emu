@@ -4,7 +4,7 @@ import test from "node:test";
 
 const url = text => `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`;
 const modelsUrl = url(await readFile(new URL("../../web/models.js", import.meta.url), "utf8"));
-const {models, modelId, sessionKeys} = await import(modelsUrl);
+const {models, modelId, requestSessionLocks, sessionKeys} = await import(modelsUrl);
 const cacheSource = await readFile(new URL("../../web/firmware-cache.js", import.meta.url), "utf8");
 const {firmwareCache, openSessionCache} = await import(url(cacheSource.replace("./models.js", modelsUrl)));
 
@@ -21,6 +21,35 @@ test("public IDs preserve legacy hardware and distinguish SmallROM from model", 
     assert(!sessionKeys("Neo").some(key => key.startsWith("asneo:")));
     assert.deepEqual(sessionKeys("Neo2"),
         ["Neo2:moira-v1", "asmaneo2:moira-v1", "asmaneo2", "asneo:moira-v1", "asneo"]);
+});
+
+test("Neo2 reserves both historical lock names and releases a partial acquisition", async () => {
+    const names = ["alphasmart-emu:asmaneo2", "alphasmart-emu:asneo"];
+    const held = new Set();
+    const locks = {
+        async request(key, options, use) {
+            assert.deepEqual(options, {ifAvailable: true});
+            if (held.has(key)) return use(null);
+            held.add(key);
+            try {
+                return await use({name: key});
+            } finally {
+                held.delete(key);
+            }
+        },
+    };
+    await requestSessionLocks(locks, "Neo2", async available => {
+        assert(available);
+        await Promise.resolve();
+        assert.deepEqual([...held], names);
+    });
+    assert.equal(held.size, 0);
+    for (const name of names) {
+        held.add(name);
+        await requestSessionLocks(locks, "Neo2", available => assert.equal(available, false));
+        assert.deepEqual([...held], [name]);
+        held.delete(name);
+    }
 });
 
 // Exercise the cache policy without a browser or a permanent npm dependency.

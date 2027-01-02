@@ -32,11 +32,11 @@ inputs, not placed in the HTTP document root.
   unchanged and unit-tested; actual MAME migration was tested in the earlier
   two-model port described below, not rerun for this rename.
 
-New storage uses `ID:moira-v1`. Reads try that first, then historical Moira
-keys, then unversioned legacy keys. Old `asneo` means **Neo2**, never Neo.
+New storage uses `ID:moira-v1`. Reads try that first, then each historical
+alias's Moira key and unversioned key. For Neo2, `asmaneo2` precedes `asneo`.
 Legacy backups are read-only except for explicit Forget/Reset actions.
-The Neo2 and 3000 browser locks retain their old names so an older open tab
-cannot write concurrently with a renamed-model tab.
+Neo2 holds both historical browser locks and 3000 retains its original
+lock, so an older tab cannot write concurrently with a renamed-model tab.
 
 Use [`tests/web/board-check.js`](tests/web/board-check.js) on a disposable
 test origin for exact System 3.15/3.01 glyph, RAM/cursor and canvas checks.

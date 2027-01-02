@@ -14,7 +14,7 @@ void Put(Bytes& image, size_t offset, uint32_t value) {
 }
 
 int main() try {
-    for(auto model : {Model::Neo, Model::AS3000}) {
+    for(auto model : {Model::Neo, Model::Neo2, Model::AS3000}) {
         for(size_t length : {154, 156}) {
             Bytes package(length, 0);
             Put(package, 0, 0xc0ffeead);
@@ -22,8 +22,8 @@ int main() try {
             Put(package, length - 4, 0xcafefeed);
             package[20] = 0xa1;
             package[21] = 0xa0;
-            Bytes flash(model == Model::Neo ? 0x400000 : 0x100000, 255);
-            const size_t start = model == Model::Neo ? 0x70000 : 0x8000;
+            Bytes flash(FlashSize(model), 255);
+            const size_t start = IsNeo(model) ? 0x70000 : 0x8000;
             Require(AppletPosition(model, flash, package) == start, "empty directory");
             Require(!AppletMatches(flash, start, package), "erased flash matched");
             std::copy(package.begin(), package.end(), flash.begin() + start);
@@ -56,7 +56,7 @@ int main() try {
             Require(!AppletMatches(flash, start, package), "oversized image matched");
         }
     }
-    std::cout << "PASS exact and Manager-aligned applet images on both models\n";
+    std::cout << "PASS exact and Manager-aligned applet images on all three models\n";
 } catch(const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

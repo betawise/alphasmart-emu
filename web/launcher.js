@@ -1,7 +1,7 @@
 import {firmwareCache, openSessionCache} from "./firmware-cache.js";
 import {importNeoManager} from "./manager-import.js";
 import {runBrowser} from "./browser-runtime.js";
-import {models} from "./models.js";
+import {models, requestSessionLocks} from "./models.js";
 
 // Keep the loader and its WASM payload on the same cache revision.
 function buildAsset(name) {
@@ -162,8 +162,8 @@ resetSession.addEventListener("click", async () => {
             }
         };
         if (navigator.locks) {
-            await navigator.locks.request(`alphasmart-emu:${models[machine].lockId}`, {ifAvailable: true}, async lock => {
-                if (!lock)
+            await requestSessionLocks(navigator.locks, machine, async available => {
+                if (!available)
                     throw new Error("Close the emulator for this model in the other tab first.");
                 await clearSavedSession();
             });
@@ -253,11 +253,11 @@ byId("launch").addEventListener("submit", async event => {
     if (!persistenceMessage && navigator.locks) {
         try {
             await new Promise((resolve, reject) => {
-                navigator.locks.request(`alphasmart-emu:${models[machine].lockId}`, {ifAvailable: true}, lock => {
-                    if (!lock)
+                requestSessionLocks(navigator.locks, machine, available => {
+                    if (!available)
                         persistenceMessage = "Temporary session. This model is open in another tab.";
                     resolve();
-                    if (lock)
+                    if (available)
                         return new Promise(release => { releaseSessionLock = release; });
                 }).catch(reject);
             });
