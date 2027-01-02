@@ -99,11 +99,10 @@ and executables are ignored. Review new fixtures for provenance and licensing.
 
 ## Licensing and provenance
 
-This repository is licensed under BSD-3-Clause; see [LICENSE](LICENSE).
-The initial copy came from the local MAME USB test
-tree and external MAME validation directory, with path changes for standalone
-use. No Betawise feature tests
-are included. The original test files have been left in place.
+The first-party emulator, browser launcher, and tools are
+[GPL-3.0-or-later](LICENSE). Tests marked BSD-3-Clause
+use the [Alpaxo Systems BSD notice](tests/usb/LICENSE).
+See the [licensing overview](LICENSING.md) for the third-party notices.
 
 Repository extraction and documentation were assisted by Codex (GPT-6).
 

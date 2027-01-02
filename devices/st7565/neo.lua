@@ -1,4 +1,5 @@
--- license:BSD-3-Clause
+-- SPDX-FileCopyrightText: 2026 Alpaxo Systems
+-- SPDX-License-Identifier: BSD-3-Clause
 -- Neo LCD firmware regression (tested with the July 2013 system ROM).
 -- Supply the asneo ROMs, then run neodiag asneo -video none -sound none
 -- -nothrottle -seconds_to_run 30 -autoboot_script /path/to/mame-alphasmart-tests/devices/st7565/neo.lua

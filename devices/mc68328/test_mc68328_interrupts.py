@@ -1,4 +1,5 @@
-# license:BSD-3-Clause
+# SPDX-FileCopyrightText: 2026 Alpaxo Systems
+# SPDX-License-Identifier: BSD-3-Clause
 """Compile the production interrupt-update methods with a minimal CPU-line fixture.
 
 Checks MC68EZ328 UM 6.6.3-6.6.5 / MC68328 UM 6.5.3, 6.5.5-6.5.6.

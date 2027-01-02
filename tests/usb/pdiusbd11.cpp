@@ -1,4 +1,5 @@
-// license:BSD-3-Clause
+// SPDX-FileCopyrightText: 2026 Alpaxo Systems
+// SPDX-License-Identifier: BSD-3-Clause
 #include "alphasmart_usb.h"
 #include <cassert>
 #include <iostream>

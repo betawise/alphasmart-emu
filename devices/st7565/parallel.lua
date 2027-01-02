@@ -1,4 +1,5 @@
--- license:BSD-3-Clause
+-- SPDX-FileCopyrightText: 2026 Alpaxo Systems
+-- SPDX-License-Identifier: BSD-3-Clause
 -- Exercise the real ST7565R devices through the Neo's parallel bus mapping.
 -- No firmware addresses or syscall implementations are used in these checks.
 local machine = manager.machine

@@ -1,4 +1,5 @@
-# license:BSD-3-Clause
+# SPDX-FileCopyrightText: 2026 Alpaxo Systems
+# SPDX-License-Identifier: BSD-3-Clause
 """Wire-level checks against the bridge, independent of MAME/controller code."""
 import asyncio
 import importlib.util

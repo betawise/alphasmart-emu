@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# license:BSD-3-Clause
+# SPDX-FileCopyrightText: 2026 Alpaxo Systems
+# SPDX-License-Identifier: BSD-3-Clause
 """Run ST7565R device and Neo firmware regressions using MAME's Lua API."""
 import argparse
 import json
